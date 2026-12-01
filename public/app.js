@@ -52,8 +52,15 @@ $('#grokKeyToggleBtn').addEventListener('click', () => {
   $('#grokKeyToggleBtn').textContent = show ? '隠す' : '表示';
   $('#grokKeyToggleBtn').setAttribute('aria-pressed', String(show));
 });
-// しばらくGrokのみで運用する(Groq用のコードは残してあるので、ここを戻せば切り替えられる)
-function currentEngine() { return 'grok'; }
+// Groqのキーの表示/非表示
+$('#groqKeyToggleBtn').addEventListener('click', () => {
+  const input = $('#groqKeyInput');
+  const show = input.type === 'password';
+  input.type = show ? 'text' : 'password';
+  $('#groqKeyToggleBtn').textContent = show ? '隠す' : '表示';
+  $('#groqKeyToggleBtn').setAttribute('aria-pressed', String(show));
+});
+function currentEngine() { return $('#optEngine').value === 'groq' ? 'groq' : 'grok'; }
 function updateGrokDot() {
   const hasKey = !!localStorage.getItem(GROK_KEY_STORAGE);
   $('#dot-grok').classList.toggle('on', hasKey);
@@ -167,13 +174,16 @@ function sanitizeTitle(raw) {
     .slice(0, TITLE_MAX_CHARS);
 }
 async function generateTitle(segments) {
+  const useGroq = currentEngine() === 'groq';
   const grokKey = localStorage.getItem(GROK_KEY_STORAGE);
-  if (!grokKey) return '';
+  if (!useGroq && !grokKey) return '';
+  if (useGroq && !localStorage.getItem(GROQ_KEY_STORAGE)) return '';
   const full = segments.map((s) => s.text.trim()).join('\n');
   if (full.replace(/\s/g, '').length < 30) return ''; // 短すぎる録音はタイトルを付けない
   const excerpt = full.length > 12000
     ? `${full.slice(0, 6000)}\n……\n${full.slice(Math.floor(full.length / 2) - 1500, Math.floor(full.length / 2) + 1500)}\n……\n${full.slice(-3000)}`
     : full;
+  if (useGroq) return sanitizeTitle(await postChatWithRetry('title', excerpt, 100));
   const res = await fetch(GROK_CHAT_URL, {
     method: 'POST',
     headers: { Authorization: `Bearer ${grokKey}`, 'Content-Type': 'application/json' },
@@ -1288,11 +1298,11 @@ function splitIntoChunks(text, chunkChars = 3500) {
 }
 
 async function postChatWithRetry(promptType, content, maxTokens) {
-  // Grokのキーがあればそちらを使う(長文も分割せず要約できる)。無ければ従来どおりGroq
-  const grokKey = localStorage.getItem(GROK_KEY_STORAGE);
-  const groqKey = localStorage.getItem(GROQ_KEY_STORAGE);
-  if (!grokKey && !groqKey) throw new Error('Grok APIキーを入力してください');
-  const keyHeader = grokKey ? { 'x-grok-key': grokKey } : { 'x-groq-key': groqKey };
+  // 選択中のエンジン(Grok/Groq)のキーで要約・タイトル等を作成する
+  const useGroq = currentEngine() === 'groq';
+  const apiKey = localStorage.getItem(useGroq ? GROQ_KEY_STORAGE : GROK_KEY_STORAGE);
+  if (!apiKey) throw new Error(`${useGroq ? 'Groq' : 'Grok'} APIキーを入力してください`);
+  const keyHeader = useGroq ? { 'x-groq-key': apiKey } : { 'x-grok-key': apiKey };
   let networkRetries = 0;
   for (let attempt = 0; attempt <= 4; attempt++) {
     let res;
@@ -1340,7 +1350,7 @@ async function summarizeHistory(historyId, fileName, driveFileId) {
     // Groqのチャットモデルは1分あたりのトークン数(TPM)に上限があり、長い文字起こしをそのまま
     // 1回で送ると「Request too large」で失敗する(429と違い待っても解決しない)。
     // ローカル版と同様、長い場合はチャンクに分けて部分要約→それらをまとめて最終要約する。
-    const chunks = localStorage.getItem(GROK_KEY_STORAGE) ? [row.full_text] : splitIntoChunks(row.full_text);
+    const chunks = currentEngine() === 'grok' ? [row.full_text] : splitIntoChunks(row.full_text);
     let summary;
     if (chunks.length === 1) {
       summary = await postChatWithRetry('summarize', chunks[0]);

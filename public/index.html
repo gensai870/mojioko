@@ -25,7 +25,7 @@
     </div>
   </div>
   <div class="status-row">
-    <span class="status-pill" style="display:none"><span class="dot" id="dot-groq"></span>Groq</span>
+    <span class="status-pill"><span class="dot" id="dot-groq"></span>Groq</span>
     <span class="status-pill"><span class="dot" id="dot-grok"></span>Grok</span>
     <span class="status-pill"><span class="dot" id="dot-drive"></span>Drive</span>
   </div>
@@ -33,19 +33,28 @@
 
 <main>
   <div class="card">
-    <h2>① Grok APIキー</h2>
+    <h2>① 文字起こしエンジンとAPIキー</h2>
     <p class="help-text">
-      <a href="https://console.x.ai" target="_blank" rel="noopener">console.x.ai</a> で発行したキーを入力してください。
-      キーはこのブラウザにのみ保存され、サーバーには保存されません。音声はこのブラウザからxAI(Grok Voice Transcribe 2.0)へ直接送られ、話者ごとに「話者1:」「話者2:」と表示されます。
+      使うエンジンを選び、そのキーを入力してください。キーはこのブラウザにのみ保存され、サーバーには保存されません。
+      タイトル・要約も、選んだエンジンのAIで作成します。
     </p>
+    <div class="key-row" style="margin-bottom:10px">
+      <select id="optEngine" aria-label="エンジン">
+        <option value="grok">Grok(xAI・話者分離あり・有料)</option>
+        <option value="groq">Groq(Whisper・無料枠あり)</option>
+      </select>
+    </div>
+    <p id="engineNote" class="help-text engine-note"></p>
+    <label class="help-text" for="grokKeyInput" style="display:block;margin-top:10px">Grok APIキー(<a href="https://console.x.ai" target="_blank" rel="noopener">console.x.ai</a>)</label>
     <div class="key-row">
       <input type="password" id="grokKeyInput" placeholder="grok_... または xai-..." autocomplete="off">
       <button type="button" class="btn btn-sm" id="grokKeyToggleBtn" aria-pressed="false">表示</button>
     </div>
-    <!-- Groq関連の要素は、要約・記事生成の呼び出し側のコードが参照するため非表示で残している -->
-    <input type="password" id="groqKeyInput" style="display:none" aria-hidden="true" tabindex="-1">
-    <select id="optEngine" style="display:none" aria-hidden="true" tabindex="-1"><option value="grok" selected>Grok</option></select>
-    <p id="engineNote" style="display:none"></p>
+    <label class="help-text" for="groqKeyInput" style="display:block;margin-top:10px">Groq APIキー(<a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com</a>)</label>
+    <div class="key-row">
+      <input type="password" id="groqKeyInput" placeholder="gsk_..." autocomplete="off">
+      <button type="button" class="btn btn-sm" id="groqKeyToggleBtn" aria-pressed="false">表示</button>
+    </div>
   </div>
 
   <div class="card">
