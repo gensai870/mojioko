@@ -44,9 +44,11 @@ jobs:
           MAX_FILES_PER_RUN: ${{ github.event.inputs.max_files || '30' }}
           GOOGLE_DRIVE_UPLOAD_FOLDER_ID: ${{ secrets.GOOGLE_DRIVE_UPLOAD_FOLDER_ID }}
           XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
+          # 任意: Grokが止まっているときのフォールバック用(未設定ならGrokのみ)
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           FILE_IDS: ${{ github.event.inputs.file_ids }}
         run: |
-          if [ -z "$XAI_API_KEY" ] || [ -z "$SUPABASE_DB_URL" ] || [ -z "$JOB_SHARED_SECRET" ] || [ -z "$AUTO_SOURCE_FOLDER_ID" ]; then
+          if { [ -z "$XAI_API_KEY" ] && [ -z "$GROQ_API_KEY" ]; } || [ -z "$SUPABASE_DB_URL" ] || [ -z "$JOB_SHARED_SECRET" ] || [ -z "$AUTO_SOURCE_FOLDER_ID" ]; then
             echo "::warning::必要なSecretsが未設定のため、今回の自動処理はスキップしました(PROGRESS.mdの「バックグラウンド処理の設定」を参照)"
             exit 0
           fi
