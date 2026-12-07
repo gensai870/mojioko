@@ -77,18 +77,29 @@ async function main() {
   if (total > targets.length) say(`1回の上限(${max}件)のため、残り${total - targets.length}件は次回に回します`);
 
   let ok = 0;
+  let stoppedBy = null;
   const failed = [];
   for (let i = 0; i < targets.length; i++) {
     const f = targets[i];
     const log = (m) => say(`[${i + 1}/${targets.length}] ${m}`);
     try {
-      await processDriveFile(f, uploadFolderId, log);
+      const r = await processDriveFile(f, uploadFolderId, log);
       ok++;
+      if (r && r.stopped) { stoppedBy = r.stopped; break; } // 文字起こしは保存済み。Groqの制限のため、ここで止める
     } catch (e) {
+      if (e.rateLimitStop) { stoppedBy = e; break; } // このファイルは未処理のまま(失敗扱いにしない)。次回に回る
       failed.push(f.name);
       say(`[${i + 1}/${targets.length}] 失敗: ${f.name}: ${e.message}`, true);
       if (e.fatal) { say('キー不正または残高不足のため、以降の処理を中止します', true); break; }
     }
+  }
+  if (stoppedBy) {
+    const done = ok + failed.length;
+    const remaining = targets.length - done;
+    const msg = `Groqの制限のため、途中で止めました(${stoppedBy.message.replace('Groqの制限のため中断: ', '')})。未処理${remaining}件は次回の実行に回ります` +
+      (stoppedBy.resumeInMs ? `(解除まで約${Math.ceil(stoppedBy.resumeInMs / 60000)}分)` : '');
+    say(msg);
+    console.log(`::warning::${msg}`);
   }
   say(`終了: 成功${ok}件、失敗${failed.length}件${failed.length ? `(${failed.join('、')})` : ''}`);
   await chain; // DBへの書き込みを待ってから終わる
