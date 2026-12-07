@@ -213,6 +213,34 @@ async function handleRunStatus(req, res) {
   res.json(out);
 }
 
+// 実行中・順番待ちのクラウド処理(GitHub Actions)をすべて止める。作業中のファイルは未処理に戻り、保存済みの分は残る。
+async function handleCancel(req, res) {
+  if (req.method !== 'POST') return res.status(405).json({ error: { message: 'METHOD_NOT_ALLOWED' } });
+  const token = (process.env.GITHUB_DISPATCH_TOKEN || '').trim();
+  if (!token) return res.status(400).json({ error: { message: '停止が未設定です(Vercelの環境変数 GITHUB_DISPATCH_TOKEN が必要です)' } });
+  const repo = (process.env.GITHUB_REPO || 'gensai870/mojioko').trim();
+  const gh = (path, init = {}) => fetch(`https://api.github.com/repos/${repo}${path}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
+  });
+  const active = [];
+  for (const st of ['in_progress', 'queued', 'pending', 'waiting']) {
+    const r = await gh(`/actions/workflows/auto-process.yml/runs?status=${st}&per_page=20`);
+    if (!r.ok) return res.status(502).json({ error: { message: `実行状況の取得に失敗しました(HTTP ${r.status})` } });
+    for (const run of (await r.json()).workflow_runs || []) if (!active.some((a) => a.id === run.id)) active.push(run);
+  }
+  // 順番待ちを先に止める(実行中を止めた瞬間に、待っていた実行が始まってしまわないように)
+  active.sort((a, b) => (a.status === 'in_progress') - (b.status === 'in_progress'));
+  const results = [];
+  for (const run of active) {
+    const r = await gh(`/actions/runs/${run.id}/cancel`, { method: 'POST' });
+    results.push({ runId: run.id, status: run.status, ok: r.status === 202 });
+  }
+  const stopped = results.filter((x) => x.ok).length;
+  if (results.length && !stopped) return res.status(502).json({ error: { message: 'GitHub Actionsの停止に失敗しました(権限を確認してください)' } });
+  res.json({ ok: true, found: results.length, stopped, runs: results });
+}
+
 // 自動処理(GitHub Actions)にだけ、Driveの短時間有効なアクセストークンを渡す。
 // GoogleのクライアントIDとシークレットをGitHubに置かずに済むようにするための入口。
 // JOB_SHARED_SECRET(Vercelの環境変数)と同じ値をBearerで送ってきたときだけ応答する。未設定なら無効。
@@ -251,6 +279,7 @@ const HANDLERS = {
   'update-text': handleUpdateText,
   dispatch: handleDispatch,
   runstatus: handleRunStatus,
+  cancel: handleCancel,
   'job-token': handleJobToken,
 };
 

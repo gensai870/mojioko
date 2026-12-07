@@ -1215,6 +1215,24 @@ $('#driveRunAllBtn').addEventListener('click', async () => {
     btn.disabled = false;
   }
 });
+// 実行中・順番待ちのクラウド処理をすべて止める(定期実行で始まったものも対象)
+$('#driveStopBtn').addEventListener('click', async () => {
+  if (!confirm('クラウドで実行中・順番待ちの自動処理をすべて止めます。\n作業中のファイルは未処理に戻り、保存済みの分は残ります。止めますか?')) return;
+  const btn = $('#driveStopBtn');
+  btn.disabled = true;
+  try {
+    const res = await fetch('/api/drive/cancel', { method: 'POST' });
+    const data = await res.json();
+    if (data.error) throw new Error(data.error.message);
+    if (!data.found) { toast('止める処理はありません(実行中のものはありません)'); logLine('止める処理はありません。クラウドで実行中・順番待ちのものはありませんでした。'); }
+    else { toast(`クラウドの処理を止めました(${data.stopped}件)`); logLine(`クラウドの処理を止めました(${data.stopped}件)。作業中だったファイルは未処理に戻っています。`); }
+  } catch (e) {
+    toast(e.message);
+    logLine(`停止できませんでした: ${escapeHtml(e.message)}`, true);
+  } finally {
+    btn.disabled = false;
+  }
+});
 $('#driveSelectUnprocessedBtn').addEventListener('click', () => {
   document.querySelectorAll('.drive-batch-check').forEach((cb) => {
     const f = currentDriveFiles.find((x) => x.id === cb.dataset.id);
