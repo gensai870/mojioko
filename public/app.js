@@ -1158,6 +1158,28 @@ $('#driveBgBtn').addEventListener('click', async () => {
     updateDriveBatchBar();
   }
 });
+// 定期実行(7:30・19:30)を待たずに、未処理の音声をまとめていま起動する(対象・件数上限は定期実行と同じ)
+$('#driveRunAllBtn').addEventListener('click', async () => {
+  if (!confirm('未処理の音声を、クラウドでいますぐ自動処理します(1回で最大30件)。\nGrok/Groqのキーはクラウド側の設定を使います。開始しますか?')) return;
+  const btn = $('#driveRunAllBtn');
+  btn.disabled = true;
+  try {
+    const res = await fetch('/api/drive/dispatch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ all: true }),
+    });
+    const data = await res.json();
+    if (data.error) throw new Error(data.error.message);
+    logLine(`自動処理を開始しました(未処理の音声を最大30件)。クラウドで進むので、このページを閉じても大丈夫です。進み具合は <a href="${data.actionsUrl}" target="_blank" rel="noopener">GitHub Actions</a> で確認できます。終わったら「一覧を取得」で✓済を確認してください。`);
+    toast('自動処理を開始しました。閉じても進みます');
+  } catch (e) {
+    toast(e.message);
+    logLine(`自動処理を開始できませんでした: ${escapeHtml(e.message)}`, true);
+  } finally {
+    btn.disabled = false;
+  }
+});
 $('#driveSelectUnprocessedBtn').addEventListener('click', () => {
   document.querySelectorAll('.drive-batch-check').forEach((cb) => {
     const f = currentDriveFiles.find((x) => x.id === cb.dataset.id);
