@@ -56,29 +56,42 @@ async function main() {
   const since = (process.env.AUTO_SINCE || '').trim();
   const max = Number(process.env.MAX_FILES_PER_RUN) > 0 ? Number(process.env.MAX_FILES_PER_RUN) : 30; // 想定外の費用を防ぐ上限
   await ensureSchema();
+  // 進み具合をDB(job_log)にも書く。GitHub Actionsのログは実行が終わるまで読めないため、画面にはこちらを表示する(失敗しても処理は止めない)
+  const runId = Number(process.env.GITHUB_RUN_ID) || 0;
+  let seq = 0;
+  let chain = Promise.resolve();
+  const say = (m, isErr) => {
+    (isErr ? console.error : console.log)(m);
+    if (!runId) return;
+    const n = seq++;
+    const text = String(m).slice(0, 1000);
+    chain = chain.then(() => query('INSERT INTO job_log (run_id, seq, line) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', [runId, n, text])).catch(() => {});
+  };
+  if (runId) await query('DELETE FROM job_log WHERE created_at < now() - interval \'7 days\'').catch(() => {});
   const all = await drive.listFilesInFolder(folderId);
   const processed = requested.length ? new Set() : new Set((await query(`SELECT file_id FROM drive_processed`)).rows.map((r) => r.file_id));
   const { targets, total } = selectTargets(all, processed, { requested, since, max });
-  console.log(requested.length
+  say(requested.length
     ? `手動指定: ${requested.length}件中、フォルダ内の音声が見つかったのは${total}件`
     : `定期実行: 開始日${since || '(指定なし)'}以降で未処理の音声は${total}件`);
-  if (total > targets.length) console.log(`1回の上限(${max}件)のため、残り${total - targets.length}件は次回に回します`);
+  if (total > targets.length) say(`1回の上限(${max}件)のため、残り${total - targets.length}件は次回に回します`);
 
   let ok = 0;
   const failed = [];
   for (let i = 0; i < targets.length; i++) {
     const f = targets[i];
-    const log = (m) => console.log(`[${i + 1}/${targets.length}] ${m}`);
+    const log = (m) => say(`[${i + 1}/${targets.length}] ${m}`);
     try {
       await processDriveFile(f, uploadFolderId, log);
       ok++;
     } catch (e) {
       failed.push(f.name);
-      console.error(`[${i + 1}/${targets.length}] 失敗: ${f.name}: ${e.message}`);
-      if (e.fatal) { console.error('キー不正または残高不足のため、以降の処理を中止します'); break; }
+      say(`[${i + 1}/${targets.length}] 失敗: ${f.name}: ${e.message}`, true);
+      if (e.fatal) { say('キー不正または残高不足のため、以降の処理を中止します', true); break; }
     }
   }
-  console.log(`終了: 成功${ok}件、失敗${failed.length}件${failed.length ? `(${failed.join('、')})` : ''}`);
+  say(`終了: 成功${ok}件、失敗${failed.length}件${failed.length ? `(${failed.join('、')})` : ''}`);
+  await chain; // DBへの書き込みを待ってから終わる
   process.exitCode = failed.length ? 1 : 0;
 }
 

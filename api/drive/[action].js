@@ -169,13 +169,26 @@ async function handleRunStatus(req, res) {
   const runsRes = await gh('/actions/workflows/auto-process.yml/runs?event=workflow_dispatch&per_page=10');
   if (!runsRes.ok) return res.status(502).json({ error: { message: `実行状況の取得に失敗しました(HTTP ${runsRes.status})` } });
   const runs = (await runsRes.json()).workflow_runs || [];
-  const mine = runs
-    .filter((r) => Date.parse(r.created_at) >= since - 60 * 1000)
-    .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))[0];
+  // 押した時刻以降の実行のうち、キャンセルされていない最初のもの(待機中に後から起動された実行へ置き換えられた場合は、そちらに引き継ぐ)。無ければ最新
+  const candidates = runs
+    .filter((r) => Date.parse(r.created_at) >= since - 5 * 1000)
+    .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+  const mine = candidates.find((r) => r.conclusion !== 'cancelled') || candidates[candidates.length - 1];
   res.setHeader('Cache-Control', 'no-store');
   if (!mine) return res.json({ found: false });
-  const out = { found: true, status: mine.status, conclusion: mine.conclusion || null, runUrl: mine.html_url, lines: [], total: offset };
+  const out = { found: true, runId: mine.id, status: mine.status, conclusion: mine.conclusion || null, runUrl: mine.html_url, lines: [], total: offset };
   if (mine.status === 'in_progress' || mine.status === 'completed') {
+    // 進み具合は自動処理がDBに書いたものを読む(GitHub Actionsのログは実行が終わるまで取れない)
+    try {
+      await ensureSchema();
+      const rows = (await query('SELECT seq, line FROM job_log WHERE run_id = $1 AND seq >= $2 ORDER BY seq', [mine.id, offset])).rows;
+      if (rows.length) {
+        out.lines = rows.map((r) => r.line);
+        out.total = rows[rows.length - 1].seq + 1;
+        return res.json(out);
+      }
+      if (mine.status === 'in_progress') return res.json(out); // まだ最初の行が書かれていない
+    } catch (_) { /* DBが読めないときは、終了後にGitHubのログから取る */ }
     const jobsRes = await gh(`/actions/runs/${mine.id}/jobs`);
     const job = jobsRes.ok ? ((await jobsRes.json()).jobs || [])[0] : null;
     const logRes = job ? await gh(`/actions/jobs/${job.id}/logs`) : null; // 保存先へのリダイレクトは自動で辿る(認証ヘッダーは外部には送られない)
