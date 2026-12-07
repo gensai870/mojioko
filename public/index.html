@@ -50,11 +50,21 @@
       <input type="password" id="grokKeyInput" placeholder="grok_... または xai-..." autocomplete="off">
       <button type="button" class="btn btn-sm" id="grokKeyToggleBtn" aria-pressed="false">表示</button>
     </div>
-    <label class="help-text" for="groqKeyInput" style="display:block;margin-top:10px">Groq APIキー(<a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com</a>)</label>
-    <div class="key-row">
-      <input type="password" id="groqKeyInput" placeholder="gsk_..." autocomplete="off">
+    <label class="help-text" style="display:block;margin-top:10px">Groq APIキー(<a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com</a>)は3つまで登録できます。左の丸で使うキーを選びます。</label>
+    <div class="key-row" style="margin-top:4px">
+      <input type="radio" name="groqSlot" value="0" id="groqSlot0" aria-label="キー1を使う" title="このキーを使う">
+      <input type="password" id="groqKeyInput" placeholder="キー1 gsk_..." autocomplete="off">
       <button type="button" class="btn btn-sm" id="groqKeyToggleBtn" aria-pressed="false">表示</button>
     </div>
+    <div class="key-row" style="margin-top:6px">
+      <input type="radio" name="groqSlot" value="1" id="groqSlot1" aria-label="キー2を使う" title="このキーを使う">
+      <input type="password" id="groqKeyInput2" placeholder="キー2 gsk_...(任意)" autocomplete="off">
+    </div>
+    <div class="key-row" style="margin-top:6px">
+      <input type="radio" name="groqSlot" value="2" id="groqSlot2" aria-label="キー3を使う" title="このキーを使う">
+      <input type="password" id="groqKeyInput3" placeholder="キー3 gsk_...(任意)" autocomplete="off">
+    </div>
+    <p class="help-text" style="margin-top:6px">複数登録すると、レート制限(429)に達したとき、自動で次のキーに切り替えて続けます。Groqの制限は組織(アカウント)ごとなので、同じ組織で作った複数のキーでは枠は増えません。別のアカウントのキーを入れてください。</p>
   </div>
 
   <div class="card">

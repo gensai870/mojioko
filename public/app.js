@@ -23,12 +23,46 @@ function logLine(message, isError) {
 }
 
 // ==================== Groqキー(localStorageのみ、サーバーには保存しない) ====================
-const GROQ_KEY_STORAGE = 'mojioko:groqApiKey';
-$('#groqKeyInput').value = localStorage.getItem(GROQ_KEY_STORAGE) || '';
-$('#groqKeyInput').addEventListener('change', () => {
-  localStorage.setItem(GROQ_KEY_STORAGE, $('#groqKeyInput').value.trim());
-  updateGroqDot();
+const GROQ_KEY_STORAGE = 'mojioko:groqApiKey'; // キー1(従来のキー)
+const GROQ_KEY_STORAGES = [GROQ_KEY_STORAGE, 'mojioko:groqApiKey2', 'mojioko:groqApiKey3'];
+const GROQ_ACTIVE_STORAGE = 'mojioko:groqActiveSlot';
+const groqCooldownUntil = [0, 0, 0]; // 429になったキーが復帰する時刻(このページを開いている間だけ保持)
+function groqKeyAt(i) { return (localStorage.getItem(GROQ_KEY_STORAGES[i]) || '').trim(); }
+function groqSlotsSet() { return [0, 1, 2].filter((i) => groqKeyAt(i)); }
+function hasGroqKey() { return groqSlotsSet().length > 0; }
+function groqActiveSlot() {
+  const saved = Number(localStorage.getItem(GROQ_ACTIVE_STORAGE));
+  if (Number.isInteger(saved) && saved >= 0 && saved <= 2 && groqKeyAt(saved)) return saved;
+  return groqSlotsSet()[0] ?? 0;
+}
+function currentGroqKey() { return groqKeyAt(groqActiveSlot()); }
+function setGroqActiveSlot(i) {
+  localStorage.setItem(GROQ_ACTIVE_STORAGE, String(i));
+  const r = $(`#groqSlot${i}`);
+  if (r) r.checked = true;
+}
+// 429になったとき: 他に使えるキーがあれば切り替え(待たずに再送)、全部制限中なら一番早く復帰するキーまで待つ。待つ時間(ms)を返す
+function rotateGroqKeyOn429(waitMs) {
+  const cur = groqActiveSlot();
+  groqCooldownUntil[cur] = Date.now() + waitMs;
+  const slots = groqSlotsSet();
+  if (slots.length < 2) return { switched: null, waitMs };
+  const ready = slots.find((i) => i !== cur && groqCooldownUntil[i] <= Date.now());
+  if (ready !== undefined) { setGroqActiveSlot(ready); return { switched: ready, waitMs: 0 }; }
+  const soonest = slots.reduce((a, b) => (groqCooldownUntil[b] < groqCooldownUntil[a] ? b : a));
+  if (soonest !== cur) setGroqActiveSlot(soonest);
+  return { switched: soonest !== cur ? soonest : null, waitMs: Math.max(0, groqCooldownUntil[soonest] - Date.now()) };
+}
+['groqKeyInput', 'groqKeyInput2', 'groqKeyInput3'].forEach((id, i) => {
+  $('#' + id).value = localStorage.getItem(GROQ_KEY_STORAGES[i]) || '';
+  $('#' + id).addEventListener('change', () => {
+    localStorage.setItem(GROQ_KEY_STORAGES[i], $('#' + id).value.trim());
+    if (!groqKeyAt(groqActiveSlot())) setGroqActiveSlot(groqSlotsSet()[0] ?? 0);
+    updateGroqDot();
+  });
+  $(`#groqSlot${i}`).addEventListener('change', () => setGroqActiveSlot(i));
 });
+$(`#groqSlot${groqActiveSlot()}`).checked = true;
 
 // ==================== Grokキーとエンジン選択(localStorageのみ、サーバーには保存しない) ====================
 const GROK_KEY_STORAGE = 'mojioko:grokApiKey';
@@ -54,9 +88,9 @@ $('#grokKeyToggleBtn').addEventListener('click', () => {
 });
 // Groqのキーの表示/非表示
 $('#groqKeyToggleBtn').addEventListener('click', () => {
-  const input = $('#groqKeyInput');
-  const show = input.type === 'password';
-  input.type = show ? 'text' : 'password';
+  const inputs = ['#groqKeyInput', '#groqKeyInput2', '#groqKeyInput3'].map((q) => $(q));
+  const show = inputs[0].type === 'password';
+  inputs.forEach((el) => { el.type = show ? 'text' : 'password'; });
   $('#groqKeyToggleBtn').textContent = show ? '隠す' : '表示';
   $('#groqKeyToggleBtn').setAttribute('aria-pressed', String(show));
 });
@@ -177,7 +211,7 @@ async function generateTitle(segments) {
   const useGroq = currentEngine() === 'groq';
   const grokKey = localStorage.getItem(GROK_KEY_STORAGE);
   if (!useGroq && !grokKey) return '';
-  if (useGroq && !localStorage.getItem(GROQ_KEY_STORAGE)) return '';
+  if (useGroq && !hasGroqKey()) return '';
   const full = segments.map((s) => s.text.trim()).join('\n');
   if (full.replace(/\s/g, '').length < 30) return ''; // 短すぎる録音はタイトルを付けない
   const excerpt = full.length > 12000
@@ -350,8 +384,7 @@ $('#fileChipClear').addEventListener('click', () => {
 
 // ==================== Whisper呼び出し(429・一時的な通信断は自動で待って再送する) ====================
 async function postWhisperWithRetry(body, headers, onWait) {
-  const groqKey = localStorage.getItem(GROQ_KEY_STORAGE);
-  if (!groqKey) throw new Error('Groq APIキーを入力してください');
+  if (!hasGroqKey()) throw new Error('Groq APIキーを入力してください');
 
   let networkRetries = 0;
   for (let attempt = 0; attempt <= 6; attempt++) {
@@ -359,7 +392,7 @@ async function postWhisperWithRetry(body, headers, onWait) {
     try {
       res = await fetch('/api/whisper', {
         method: 'POST',
-        headers: { ...(headers || {}), 'x-groq-key': groqKey },
+        headers: { ...(headers || {}), 'x-groq-key': currentGroqKey() },
         body,
       });
     } catch (e) {
@@ -375,9 +408,9 @@ async function postWhisperWithRetry(body, headers, onWait) {
     if (res.status === 429) {
       const data = await res.json().catch(() => ({}));
       const message = data.error?.message || 'レート制限に達しました';
-      const waitMs = parseRetryAfterMs(message) || 15000;
-      if (onWait) onWait(waitMs, message);
-      await sleep(waitMs);
+      const r = rotateGroqKeyOn429(parseRetryAfterMs(message) || 15000);
+      if (r.switched !== null) toast(`レート制限のため、Groqのキー${r.switched + 1}に切り替えました`);
+      if (r.waitMs > 0) { if (onWait) onWait(r.waitMs, message); await sleep(r.waitMs); }
       continue;
     }
     if (!res.ok) {
@@ -482,7 +515,7 @@ function refreshUsageUI() {
 }
 
 function updateGroqDot() {
-  const hasKey = !!localStorage.getItem(GROQ_KEY_STORAGE);
+  const hasKey = hasGroqKey();
   $('#dot-groq').classList.toggle('on', hasKey);
   $('#dot-groq').classList.toggle('off', !hasKey);
 }
@@ -502,7 +535,7 @@ async function runTranscription() {
 
   if (!currentFile && !url) { toast('ファイルまたはURLを指定してください'); return false; }
   const engine = currentEngine();
-  if (engine === 'groq' && !localStorage.getItem(GROQ_KEY_STORAGE)) { toast('Groq APIキーを入力してください'); return false; }
+  if (engine === 'groq' && !hasGroqKey()) { toast('Groq APIキーを入力してください'); return false; }
   if (engine === 'grok' && !localStorage.getItem(GROK_KEY_STORAGE)) { toast('Grok APIキーを入力してください'); return false; }
 
   const btn = $('#startBtn');
@@ -1300,11 +1333,10 @@ function splitIntoChunks(text, chunkChars = 3500) {
 async function postChatWithRetry(promptType, content, maxTokens) {
   // 選択中のエンジン(Grok/Groq)のキーで要約・タイトル等を作成する
   const useGroq = currentEngine() === 'groq';
-  const apiKey = localStorage.getItem(useGroq ? GROQ_KEY_STORAGE : GROK_KEY_STORAGE);
-  if (!apiKey) throw new Error(`${useGroq ? 'Groq' : 'Grok'} APIキーを入力してください`);
-  const keyHeader = useGroq ? { 'x-groq-key': apiKey } : { 'x-grok-key': apiKey };
+  if (!(useGroq ? hasGroqKey() : localStorage.getItem(GROK_KEY_STORAGE))) throw new Error(`${useGroq ? 'Groq' : 'Grok'} APIキーを入力してください`);
   let networkRetries = 0;
-  for (let attempt = 0; attempt <= 4; attempt++) {
+  for (let attempt = 0; attempt <= 6; attempt++) {
+    const keyHeader = useGroq ? { 'x-groq-key': currentGroqKey() } : { 'x-grok-key': localStorage.getItem(GROK_KEY_STORAGE) };
     let res;
     try {
       res = await fetch('/api/chat', {
@@ -1323,6 +1355,12 @@ async function postChatWithRetry(promptType, content, maxTokens) {
     if (res.status === 429) {
       const data = await res.json().catch(() => ({}));
       const waitMs = parseRetryAfterMs(data.error?.message || '') || 15000;
+      if (useGroq) {
+        const r = rotateGroqKeyOn429(waitMs);
+        if (r.switched !== null) toast(`レート制限のため、Groqのキー${r.switched + 1}に切り替えました`);
+        if (r.waitMs > 0) { toast(`レート制限のため${Math.ceil(r.waitMs / 1000)}秒待って再試行します`); await sleep(r.waitMs); }
+        continue;
+      }
       toast(`レート制限のため${Math.ceil(waitMs / 1000)}秒待って再試行します`);
       await sleep(waitMs);
       continue;

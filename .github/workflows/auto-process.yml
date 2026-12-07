@@ -49,6 +49,9 @@ jobs:
           XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
           # 任意: Grokが止まっているときのフォールバック用(未設定ならGrokのみ)
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          # 任意: 追加のGroqキー(429のとき自動で切り替える。別アカウントのキーにすること)
+          GROQ_API_KEY_2: ${{ secrets.GROQ_API_KEY_2 }}
+          GROQ_API_KEY_3: ${{ secrets.GROQ_API_KEY_3 }}
           FILE_IDS: ${{ github.event.inputs.file_ids }}
         run: |
           if { [ -z "$XAI_API_KEY" ] && [ -z "$GROQ_API_KEY" ]; } || [ -z "$SUPABASE_DB_URL" ] || [ -z "$JOB_SHARED_SECRET" ] || [ -z "$AUTO_SOURCE_FOLDER_ID" ]; then
