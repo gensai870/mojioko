@@ -139,6 +139,7 @@ async function handleDispatch(req, res) {
   // all:true は「未処理の音声をすべて」(定期実行と同じ対象・件数上限)をいますぐ起動する
   if (!ids.length && all !== true) return res.status(400).json({ error: { message: '対象のファイルが指定されていません' } });
   if (ids.length > 200) return res.status(400).json({ error: { message: '一度に指定できるのは200件までです' } });
+  const startedAt = new Date().toISOString();
   const ghRes = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/auto-process.yml/dispatches`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'Content-Type': 'application/json' },
@@ -148,7 +149,55 @@ async function handleDispatch(req, res) {
     const t = await ghRes.text().catch(() => '');
     return res.status(502).json({ error: { message: `GitHub Actionsの起動に失敗しました(HTTP ${ghRes.status}): ${t.slice(0, 200)}` } });
   }
-  res.json({ ok: true, count: ids.length, all: !ids.length, actionsUrl: `https://github.com/${repo}/actions/workflows/auto-process.yml` });
+  res.json({ ok: true, count: ids.length, all: !ids.length, startedAt, actionsUrl: `https://github.com/${repo}/actions/workflows/auto-process.yml` });
+}
+
+// バックグラウンド処理の進み具合: 起動した実行(GitHub Actions)の状態と、途中までのログ(自動処理スクリプトの出力)を返す。
+// since: dispatchが返した startedAt、offset: すでに受け取った行数。画面側はこれを数秒おきに呼んで、ログ欄に追記していく。
+async function handleRunStatus(req, res) {
+  if (req.method !== 'GET') return res.status(405).json({ error: { message: 'METHOD_NOT_ALLOWED' } });
+  const token = (process.env.GITHUB_DISPATCH_TOKEN || '').trim();
+  if (!token) return res.status(400).json({ error: { message: '進み具合の取得が未設定です(Vercelの環境変数 GITHUB_DISPATCH_TOKEN が必要です)' } });
+  const repo = (process.env.GITHUB_REPO || 'gensai870/mojioko').trim();
+  const params = new URL(req.url, 'http://localhost').searchParams;
+  const since = Date.parse(params.get('since') || '');
+  const offset = Math.max(0, parseInt(params.get('offset') || '0', 10) || 0);
+  if (!since) return res.status(400).json({ error: { message: 'sinceが指定されていません' } });
+  const gh = (path) => fetch(`https://api.github.com/repos/${repo}${path}`, {
+    headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
+  });
+  const runsRes = await gh('/actions/workflows/auto-process.yml/runs?event=workflow_dispatch&per_page=10');
+  if (!runsRes.ok) return res.status(502).json({ error: { message: `実行状況の取得に失敗しました(HTTP ${runsRes.status})` } });
+  const runs = (await runsRes.json()).workflow_runs || [];
+  const mine = runs
+    .filter((r) => Date.parse(r.created_at) >= since - 60 * 1000)
+    .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))[0];
+  res.setHeader('Cache-Control', 'no-store');
+  if (!mine) return res.json({ found: false });
+  const out = { found: true, status: mine.status, conclusion: mine.conclusion || null, runUrl: mine.html_url, lines: [], total: offset };
+  if (mine.status === 'in_progress' || mine.status === 'completed') {
+    const jobsRes = await gh(`/actions/runs/${mine.id}/jobs`);
+    const job = jobsRes.ok ? ((await jobsRes.json()).jobs || [])[0] : null;
+    const logRes = job ? await gh(`/actions/jobs/${job.id}/logs`) : null; // 保存先へのリダイレクトは自動で辿る(認証ヘッダーは外部には送られない)
+    if (logRes && logRes.ok) {
+      const raw = (await logRes.text()).split(/\r?\n/).map((l) => l.replace(/^\uFEFF?\d{4}-\d\d-\d\dT[\d:.]+Z ?/, ''));
+      const startIdx = raw.findIndex((l) => l.includes('node scripts/auto-process.js'));
+      const groupEnd = startIdx >= 0 ? raw.findIndex((l, k) => k > startIdx && l.startsWith('##[endgroup]')) : -1;
+      if (groupEnd >= 0) {
+        const body = [];
+        for (let k = groupEnd + 1; k < raw.length; k++) {
+          const l = raw[k];
+          if (l.startsWith('##[group]') || l.startsWith('Post job cleanup')) break; // 自動処理の出力はここまで(以降は後片付けのステップ)
+          if (l.startsWith('##[error]')) body.push(`⚠ ${l.slice(9)}`);
+          else if (l.startsWith('##[warning]')) body.push(`⚠ ${l.slice(11)}`);
+          else if (l.trim() && !l.startsWith('##[')) body.push(l.replace(/\u001b\[[0-9;]*m/g, ''));
+        }
+        out.total = body.length;
+        out.lines = body.slice(offset);
+      }
+    }
+  }
+  res.json(out);
 }
 
 // 自動処理(GitHub Actions)にだけ、Driveの短時間有効なアクセストークンを渡す。
@@ -188,6 +237,7 @@ const HANDLERS = {
   'upload-text': handleUploadText,
   'update-text': handleUpdateText,
   dispatch: handleDispatch,
+  runstatus: handleRunStatus,
   'job-token': handleJobToken,
 };
 

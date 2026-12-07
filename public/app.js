@@ -1133,6 +1133,39 @@ function updateDriveBatchBar() {
   bg.textContent = `選択した${n}件をバックグラウンドで処理(閉じてOK)`;
   bg.disabled = n === 0 || batchMode;
 }
+// クラウドで動いている処理の進み具合を、数秒おきに取得してログ欄に表示する(閉じると表示だけ止まり、処理は続く)
+let cloudWatchId = 0;
+async function watchCloudRun(startedAt) {
+  const myId = ++cloudWatchId;
+  const t0 = Date.now();
+  let offset = 0, notFound = 0, errors = 0, lastLabel = '';
+  const LABELS = { queued: '待機中', pending: '待機中', waiting: '待機中', requested: '待機中', in_progress: '実行中' };
+  logLine('クラウドの処理の開始を待っています…(混み合っていると、開始まで数分〜数十分かかることがあります)');
+  while (myId === cloudWatchId && Date.now() - t0 < 6 * 3600 * 1000) {
+    await sleep(Date.now() - t0 < 30000 ? 4000 : 8000);
+    if (myId !== cloudWatchId) return;
+    let d;
+    try {
+      const res = await fetch(`/api/drive/runstatus?since=${encodeURIComponent(startedAt)}&offset=${offset}`);
+      d = await res.json();
+      if (d.error) throw new Error(d.error.message);
+      errors = 0;
+    } catch (e) {
+      if (++errors >= 5) { logLine(`進み具合を取得できません(処理はクラウドで続いています): ${escapeHtml(e.message)}`, true); return; }
+      continue;
+    }
+    if (!d.found) { if (++notFound === 20) logLine('クラウドの実行がまだ見つかりません。もう少し待っています…'); continue; }
+    const label = LABELS[d.status];
+    if (label && label !== lastLabel) { logLine(`クラウドの状態: ${label}`); lastLabel = label; }
+    for (const line of d.lines) logLine(escapeHtml(line), /失敗|エラー|⚠|error/i.test(line) && !/失敗0件/.test(line));
+    offset = d.total;
+    if (d.status === 'completed') {
+      const ok = d.conclusion === 'success';
+      logLine(`クラウドの処理が終了しました(${ok ? '成功' : d.conclusion === 'cancelled' ? 'キャンセルされました' : '失敗'})。「一覧を取得」で✓済を確認してください。`, !ok);
+      return;
+    }
+  }
+}
 // クラウド(GitHub Actions)で処理する。ブラウザを閉じても、スマホで画面を切り替えても止まらない
 $('#driveBgBtn').addEventListener('click', async () => {
   const ids = [...document.querySelectorAll('.drive-batch-check:checked')].map((cb) => cb.dataset.id);
@@ -1149,8 +1182,9 @@ $('#driveBgBtn').addEventListener('click', async () => {
     if (data.error) throw new Error(data.error.message);
     selectedDriveIds.clear();
     document.querySelectorAll('.drive-batch-check').forEach((cb) => { cb.checked = false; });
-    logLine(`バックグラウンド処理を開始しました(${data.count}件)。文字起こし・タイトル・要約までクラウドで進みます。完了まで数分〜数十分かかります。このページを閉じても大丈夫です。終わったら「一覧を取得」で✓済を確認してください。`);
+    logLine(`バックグラウンド処理を開始しました(${data.count}件)。文字起こし・タイトル・要約までクラウドで進みます。このページを閉じても処理は続きます。進み具合は、このページを開いている間、ここに表示します。`);
     toast(`バックグラウンドで${data.count}件の処理を開始しました。閉じても進みます`);
+    watchCloudRun(data.startedAt);
   } catch (e) {
     toast(e.message);
     logLine(`バックグラウンド処理を開始できませんでした: ${escapeHtml(e.message)}`, true);
@@ -1171,8 +1205,9 @@ $('#driveRunAllBtn').addEventListener('click', async () => {
     });
     const data = await res.json();
     if (data.error) throw new Error(data.error.message);
-    logLine(`自動処理を開始しました(未処理の音声を最大30件)。クラウドで進むので、このページを閉じても大丈夫です。進み具合は <a href="${data.actionsUrl}" target="_blank" rel="noopener">GitHub Actions</a> で確認できます。終わったら「一覧を取得」で✓済を確認してください。`);
+    logLine('自動処理を開始しました(未処理の音声を最大30件)。クラウドで進むので、このページを閉じても処理は続きます。進み具合は、このページを開いている間、ここに表示します。');
     toast('自動処理を開始しました。閉じても進みます');
+    watchCloudRun(data.startedAt);
   } catch (e) {
     toast(e.message);
     logLine(`自動処理を開始できませんでした: ${escapeHtml(e.message)}`, true);
