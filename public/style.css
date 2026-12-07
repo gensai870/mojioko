@@ -385,3 +385,7 @@ textarea { resize: vertical; min-height: 200px; font-family: monospace; }
 .key-row { display: flex; gap: 8px; align-items: stretch; }
 .key-row input { flex: 1; min-width: 0; }
 .key-row .btn { flex-shrink: 0; white-space: nowrap; }
+/* Groqキー3つの入力欄: 丸(使うキー) / 入力 / 表示ボタンを3列にそろえる */
+.groq-keys { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 6px 10px; align-items: center; margin-top: 6px; }
+.groq-keys input[type="radio"] { width: 18px; height: 18px; margin: 0; padding: 0; accent-color: var(--accent, #3b82f6); cursor: pointer; }
+.groq-keys input[type="password"] { width: 100%; min-width: 0; }
