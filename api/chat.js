@@ -58,7 +58,7 @@ module.exports = async function handler(req, res) {
     const groqRes = await fetch(grokKey ? GROK_CHAT_URL : GROQ_CHAT_URL, {
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: grokKey ? GROK_CHAT_MODEL : GROQ_CHAT_MODEL, messages, temperature: 0.7, max_tokens: maxTokens || 2000 }),
+      body: JSON.stringify({ model: grokKey ? GROK_CHAT_MODEL : GROQ_CHAT_MODEL, messages, temperature: /^summarize/.test(promptType) ? 0.3 : 0.7, max_tokens: maxTokens || (promptType === 'summarize' ? 3500 : promptType === 'summarize-chunk' ? 1200 : 2000) }),
     });
 
     for (const key of ['x-ratelimit-limit-tokens', 'x-ratelimit-remaining-tokens', 'x-ratelimit-reset-tokens']) {

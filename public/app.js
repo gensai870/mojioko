@@ -1492,7 +1492,7 @@ async function summarizeHistory(historyId, fileName, driveFileId) {
       const partials = [];
       for (let i = 0; i < chunks.length; i++) {
         summarizeStatus(driveFileId, `部分要約 ${i + 1}/${chunks.length} を生成中…`);
-        const partial = await postChatWithRetry('summarize-chunk', chunks[i], 800);
+        const partial = await postChatWithRetry('summarize-chunk', chunks[i], 1200);
         partials.push(partial);
       }
       // 部分要約の数が多いと、連結しただけで1回のリクエストがTPM上限を超える。
@@ -1514,7 +1514,7 @@ async function summarizeHistory(historyId, fileName, driveFileId) {
         const next = [];
         for (let g = 0; g < groups.length; g++) {
           summarizeStatus(driveFileId, `部分要約を統合中(${round}回目 ${g + 1}/${groups.length})…`);
-          next.push(await postChatWithRetry('summarize-chunk', groups[g].join(SEP), 800));
+          next.push(await postChatWithRetry('summarize-chunk', groups[g].join(SEP), 1200));
         }
         level = next;
       }
