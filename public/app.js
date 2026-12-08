@@ -104,8 +104,13 @@ function updateGrokDot() {
 }
 function refreshEngineNote() { $('#engineNote').textContent = ENGINE_NOTES[currentEngine()]; }
 {
+  // Grokのクレジットが切れている間は、Groqを既定にする(一度だけ、保存済みの「Grok」をGroqに切り替える)。Grokに戻すときは選択を変えるだけでよい
+  if (!localStorage.getItem('mojioko:engineDefaultGroq')) {
+    localStorage.setItem('mojioko:engineDefaultGroq', '1');
+    localStorage.setItem(ENGINE_STORAGE, 'groq');
+  }
   const saved = localStorage.getItem(ENGINE_STORAGE);
-  if (saved === 'grok' || saved === 'groq') $('#optEngine').value = saved;
+  $('#optEngine').value = saved === 'grok' ? 'grok' : 'groq';
 }
 $('#optEngine').addEventListener('change', () => {
   engineOverride = null;
