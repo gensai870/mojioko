@@ -94,7 +94,9 @@ $('#groqKeyToggleBtn').addEventListener('click', () => {
   $('#groqKeyToggleBtn').textContent = show ? '隠す' : '表示';
   $('#groqKeyToggleBtn').setAttribute('aria-pressed', String(show));
 });
-function currentEngine() { return $('#optEngine').value === 'groq' ? 'groq' : 'grok'; }
+// Grokのクレジット切れ・キー無効のとき、Groqキーがあれば自動でGroqに切り替える(以降の処理もGroq。選択を変えるか再読み込みで解除)
+let engineOverride = null;
+function currentEngine() { return engineOverride || ($('#optEngine').value === 'groq' ? 'groq' : 'grok'); }
 function updateGrokDot() {
   const hasKey = !!localStorage.getItem(GROK_KEY_STORAGE);
   $('#dot-grok').classList.toggle('on', hasKey);
@@ -106,6 +108,7 @@ function refreshEngineNote() { $('#engineNote').textContent = ENGINE_NOTES[curre
   if (saved === 'grok' || saved === 'groq') $('#optEngine').value = saved;
 }
 $('#optEngine').addEventListener('change', () => {
+  engineOverride = null;
   localStorage.setItem(ENGINE_STORAGE, currentEngine());
   refreshEngineNote();
 });
@@ -184,8 +187,8 @@ async function transcribeWithGrok({ file, url, language }, onWait) {
       const body = await res.text().catch(() => '');
       let msg = body;
       try { const j = JSON.parse(body); msg = j.error?.message || j.error || j.message || body; } catch (_) {}
-      if (res.status === 401 || res.status === 403) throw new Error('Grok APIキーが無効です。キーを確認してください');
-      if (res.status === 402) throw new Error('Grokのクレジット残高が不足しています。console.x.aiでチャージしてください');
+      if (res.status === 401 || res.status === 403) throw Object.assign(new Error('Grok APIキーが無効です。キーを確認してください'), { grokDown: true });
+      if (res.status === 402) throw Object.assign(new Error('Grokのクレジット残高が不足しています。console.x.aiでチャージしてください'), { grokDown: true });
       throw new Error(`Grokエラー(HTTP ${res.status}): ${String(msg).slice(0, 200)}`);
     }
     return res.json();
@@ -534,9 +537,10 @@ async function runTranscription() {
   const url = $('#urlInput').value.trim();
 
   if (!currentFile && !url) { toast('ファイルまたはURLを指定してください'); return false; }
-  const engine = currentEngine();
+  let engine = currentEngine();
   if (engine === 'groq' && !hasGroqKey()) { toast('Groq APIキーを入力してください'); return false; }
-  if (engine === 'grok' && !localStorage.getItem(GROK_KEY_STORAGE)) { toast('Grok APIキーを入力してください'); return false; }
+  if (engine === 'grok' && !localStorage.getItem(GROK_KEY_STORAGE) && !hasGroqKey()) { toast('Grok APIキーを入力してください'); return false; }
+  if (engine === 'grok' && !localStorage.getItem(GROK_KEY_STORAGE)) { engineOverride = 'groq'; engine = 'groq'; }
 
   const btn = $('#startBtn');
   btn.disabled = true;
@@ -565,6 +569,7 @@ async function runTranscription() {
     let allSegments = [];
 
     if (engine === 'grok') {
+      try {
       // Grok: 分割せず録音全体を1回で送る(話者番号が録音全体で一貫する)
       logLine(`【${fileName}】Grokに送信しています(長い録音は数分かかることがあります)…`);
       updateProgress(0, 1);
@@ -578,6 +583,16 @@ async function runTranscription() {
       const speakers = new Set(allSegments.map((s) => s.speaker).filter(Number.isInteger));
       logLine(`Grokの処理が完了しました(${Math.round((Date.now() - started) / 1000)}秒、話者${speakers.size || '不明'}人)`);
       updateProgress(1, 1);
+      } catch (e) {
+        if (!(e.grokDown && hasGroqKey())) throw e;
+        engineOverride = 'groq';
+        engine = 'groq';
+        allSegments = [];
+        logLine(`${escapeHtml(e.message)} → Groqに自動で切り替えて続けます`, true);
+      }
+    }
+    if (engine === 'grok') {
+      // Grokで完了済み
     } else if (currentFile && currentFile.size > 4 * 1024 * 1024) {
       logLine(`【${fileName}】音声を分割しています…`);
       const chunks = await splitAudioFile(currentFile, 120, (done, total) => {
