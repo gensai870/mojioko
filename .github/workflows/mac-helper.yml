@@ -60,6 +60,21 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/e2e" && cp mac/test/*.mjs "$RUNNER_TEMP/e2e/" && cd "$RUNNER_TEMP/e2e" && npm init -y >/dev/null && npm i --no-audit --no-fund playwright-core@1 >/dev/null
           REPO="$GITHUB_WORKSPACE" node helper.mjs && REPO="$GITHUB_WORKSPACE" node browser.mjs
+      - name: Install and uninstall
+        if: always()
+        run: |
+          SHA=$(shasum -a 256 out/mojioko-mac.tar.gz | cut -d' ' -f1)
+          sed "s/^SHA256=.*/SHA256=\"$SHA\"/" public/mac/install.sh > out/install.sh
+          sed "s/^SHA256=.*/SHA256=\"0000\"/" public/mac/install.sh > out/bad.sh
+          export MOJIOKO_BASE_URL="file://$PWD/out"
+          bash out/bad.sh && exit 1 || echo "壊れたファイルは入らない: OK"
+          bash < out/install.sh
+          bash < out/install.sh   # 上書き(更新)
+          curl -fs -H "Origin: https://mojioko.vercel.app" http://127.0.0.1:47821/health; echo
+          curl -fsS -X POST -H "Origin: https://mojioko.vercel.app" -H "X-Mojioko-Mac: 1" --data-binary @audio/a.m4a "http://127.0.0.1:47821/transcribe?lang=ja&ext=m4a"
+          bash -s -- --uninstall < out/install.sh
+          sleep 1; curl -fs http://127.0.0.1:47821/health && exit 1 || true
+          ls ~/Library/LaunchAgents ~/Library/Application\ Support | grep -i mojioko && exit 1 || echo "削除: OK"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
