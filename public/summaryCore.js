@@ -164,7 +164,8 @@
     const info = recordingInfo(meta, source);
 
     const finalize = async (body, heading, maxTokens) => {
-      const content = `${info}\n\n【${heading}】\n${body}`;
+      // 長さの指示は、指示文だけだと守られにくいので、本文の後にも書く
+      const content = `${info}\n\n【${heading}】\n${body}\n\n【書く前の確認】\n- 全体で2,500字以内。小見出し(###)は多くても6つにまとめ、大事でない話題は省く。\n- 一度書いた内容を、別の見出しで繰り返さない。\n- 因果関係や、賛成・反対の向きを取り違えない。意味がはっきりしないことは書かない。`;
       let r = await chat({ type: 'summarize', template, content, maxTokens, effort: template === 'deep' ? 'medium' : 'low' });
       // 考える分で出力の上限を使い切ると、空や途中で切れた要約になる。考える量を減らして、1回だけやり直す
       if (template === 'deep' && (!cleanOutput(r.text) || r.finish === 'length')) r = await chat({ type: 'summarize', template, content, maxTokens, effort: 'low' });

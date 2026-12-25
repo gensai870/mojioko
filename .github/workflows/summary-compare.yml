@@ -9,7 +9,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { tag: r4, model: openai/gpt-oss-120b, jobs: '[["lecture","19-wJAwTb_trBc9L2AlCuhiXdnf5dPjGj",["auto","standard"]],["meeting","13yRHKyZuD_NniNlSG4HXiJxuPTZ-hVxh",["meeting","deep"]],["failed","1TDbkO5Jvfej1Dh9EIRGo6tgwfp6zTEuA",["standard"]]]' }
+          - { tag: r5, model: openai/gpt-oss-120b, jobs: '[["meeting","13yRHKyZuD_NniNlSG4HXiJxuPTZ-hVxh",["meeting","deep"]],["lecture","19-wJAwTb_trBc9L2AlCuhiXdnf5dPjGj",["auto"]],["failed","1TDbkO5Jvfej1Dh9EIRGo6tgwfp6zTEuA",["standard"]]]' }
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:

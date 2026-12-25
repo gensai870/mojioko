@@ -62,7 +62,7 @@ module.exports = async function handler(req, res) {
     const send = (model) => fetch(grokKey ? GROK_CHAT_URL : GROQ_CHAT_URL, {
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model, messages, ...(grokKey ? {} : groqReasoning(model, effort)), temperature: isSummary ? 0.3 : 0.7, max_tokens: maxTokens || (promptType === 'summarize' ? 3500 : promptType === 'summarize-chunk' ? 1200 : 2000) }),
+      body: JSON.stringify({ model, messages, ...(grokKey ? {} : groqReasoning(model, effort || (isSummary ? 'low' : ''))), temperature: isSummary ? 0.3 : 0.7, max_tokens: maxTokens || (promptType === 'summarize' ? 3500 : promptType === 'summarize-chunk' ? 1200 : 2000) }),
     });
 
     let groqRes = await send(models[0]);
