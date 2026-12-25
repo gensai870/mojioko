@@ -23,11 +23,11 @@ jobs:
       - name: Build
         run: |
           sw_vers; swift --version
-          mkdir -p out
-          swiftc -O -parse-as-library -swift-version 6 -target arm64-apple-macos26.0 mac/MojiokoMac.swift -o out/arm64 &
-          swiftc -O -parse-as-library -swift-version 6 -target x86_64-apple-macos26.0 mac/MojiokoMac.swift -o out/x86_64 &
-          wait
-          lipo -create out/arm64 out/x86_64 -output out/mojioko-mac
+          mkdir -p out/arm64 out/x86_64
+          for arch in arm64 x86_64; do
+            swiftc -O -parse-as-library -swift-version 6 -target $arch-apple-macos26.0 mac/MojiokoMac.swift -o out/$arch/mojioko-mac
+          done
+          lipo -create out/arm64/mojioko-mac out/x86_64/mojioko-mac -output out/mojioko-mac
           strip out/mojioko-mac
           codesign --force --sign - --identifier app.mojioko.mac out/mojioko-mac
           codesign -dv out/mojioko-mac
