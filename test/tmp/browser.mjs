@@ -23,18 +23,18 @@ const page = await ctx.newPage();
 page.on('pageerror', (e) => { console.log('pageerror', e.message); process.exitCode = 1; });
 await page.goto(O + '/');
 await page.waitForSelector('.login-overlay');
-await page.screenshot({ path: 'out-login.png' });
+await page.screenshot({ path: 'out-login.jpg', type: 'jpeg', quality: 45 });
 fake.who = { email: 'ng@example.jp', email_verified: true };
 await page.click('.login-btn'); await page.waitForURL('**/oauth2callback**');
-console.log('NG:', await page.innerText('body')); await page.screenshot({ path: 'out-denied.png' });
+console.log('NG:', await page.innerText('body')); await page.screenshot({ path: 'out-denied.jpg', type: 'jpeg', quality: 45 });
 await page.click('a'); await page.waitForSelector('.login-overlay');
 fake.who = { email: 'ok@example.jp', email_verified: true };
 await page.click('.login-btn'); await page.waitForURL(O + '/');
 await page.waitForSelector('#loginUser');
 await page.waitForFunction(() => /連携済み/.test(document.querySelector('#driveStatusText').textContent));
 assert.equal(await page.locator('.login-overlay').count(), 0);
-await page.screenshot({ path: 'out-in.png' });
-await page.setViewportSize({ width: 375, height: 700 }); await page.screenshot({ path: 'out-in-phone.png' }); await page.setViewportSize({ width: 1280, height: 720 });
+await page.screenshot({ path: 'out-in.jpg', type: 'jpeg', quality: 45 });
+await page.setViewportSize({ width: 375, height: 700 }); await page.screenshot({ path: 'out-in-phone.jpg', type: 'jpeg', quality: 45 }); await page.setViewportSize({ width: 1280, height: 720 });
 // 途中で期限が切れた: 入力を残したまま案内 → 別タブでログイン → 戻ると消える
 await page.evaluate(() => { document.querySelector('#resultText').value = '作業中'; });
 await ctx.clearCookies(); await page.evaluate(() => refreshDriveStatus());
@@ -45,8 +45,8 @@ await page.evaluate(() => window.dispatchEvent(new Event('focus')));
 await page.waitForFunction(() => !document.querySelector('.login-overlay'));
 assert.equal(await page.inputValue('#resultText'), '作業中');
 // Drive連携のつなぎ直し
-const [pop] = await Promise.all([ctx.waitForEvent('page'), page.evaluate(() => document.querySelector('#driveConnectBtn').click())]);
+const [pop] = await Promise.all([ctx.waitForEvent('page'), (async () => { await page.evaluate(() => { document.querySelector('#driveConnectBtn').style.display = 'inline-block'; }); await page.click('#driveConnectBtn'); })()]);
 await page.waitForTimeout(1500); assert.ok(fake.sql.some((q) => /INSERT INTO drive_tokens/.test(q.sql)));
 // ログアウト
 await page.click('#loginUser button'); await page.waitForSelector('.login-overlay');
-console.log('browser: OK'); process.exit();
+console.log('browser: OK'); const { readFileSync } = await import('node:fs'); for (const f of ['login', 'denied', 'in', 'in-phone']) console.log(`IMG ${f} ${readFileSync(`out-${f}.jpg`).toString('base64')}`); process.exit();
