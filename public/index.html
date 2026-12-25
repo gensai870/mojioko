@@ -102,6 +102,13 @@
         </select>
       </div>
     </div>
+    <div class="field-row" style="margin-top:12px;">
+      <div class="field">
+        <label for="optSummaryTemplate">要約の型</label>
+        <select id="optSummaryTemplate"></select>
+        <p class="help-text" id="summaryTemplateNote" style="margin-top:6px"></p>
+      </div>
+    </div>
     <label class="checkbox-row">
       <input type="checkbox" id="autoSaveDriveCheckbox" checked>
       文字起こし完了後にGoogle Driveへ自動保存
@@ -168,9 +175,13 @@
         <input type="text" id="titleInput" maxlength="60" placeholder="タイトルを入力">
         <button class="btn btn-sm" id="titleSaveBtn">タイトルを変更</button>
       </div>
+      <div class="summary-row" id="summaryRow" style="display:none;">
+        <select id="resultViewSelect" aria-label="表示する内容"></select>
+        <button class="btn btn-sm" id="resummarizeBtn">要約を作る</button>
+        <span class="help-text" id="summaryStatus" role="status"></span>
+      </div>
       <textarea id="resultText" readonly></textarea>
       <div class="btn-row" style="margin-top:12px;">
-        <button class="btn btn-sm" id="toggleSummaryBtn" style="display:none;">要約を見る</button>
         <button class="btn btn-sm" id="copyResultBtn">コピー</button>
         <button class="btn btn-sm" id="downloadResultBtn">ダウンロード</button>
       </div>
@@ -182,10 +193,24 @@
   </p>
 </main>
 
+<dialog class="template-dialog" id="templateDialog" aria-labelledby="templateDialogTitle">
+  <form method="dialog">
+    <h2 id="templateDialogTitle">要約の型を選ぶ</h2>
+    <p class="help-text" id="templateDialogFile"></p>
+    <div id="templateDialogList"></div>
+    <div class="btn-row" style="margin-top:14px;">
+      <button class="btn btn-primary" value="ok">要約する</button>
+      <button class="btn" value="">やめる</button>
+    </div>
+  </form>
+</dialog>
+
 <div class="toast-stack" id="toastStack"></div>
 
 <script src="keyterms.js"></script>
 <script src="audioSplit.js"></script>
+<script src="summaryCore.js"></script>
 <script src="app.js"></script>
+<script src="summaryUi.js"></script>
 </body>
 </html>
