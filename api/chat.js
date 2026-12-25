@@ -3,6 +3,8 @@
 // (Vercel関数のタイムアウトに引っかかるため)。429はそのままクライアントへ返し、待って再送するのはブラウザ側。
 const { TITLE_PROMPT, SUMMARIZE_PROMPT, CHUNK_PROMPT, PROPOSE_PROMPT, GENERATE_PROMPT, SOCIAL_PROMPTS } = require('../lib/promptTemplates');
 
+const { requireLogin } = require('../lib/auth');
+
 const GROQ_CHAT_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const GROQ_CHAT_MODEL = process.env.GROQ_CHAT_MODEL || 'openai/gpt-oss-120b';
 // x-grok-key ヘッダーがあればGrok(xAI)へ転送する。1Mトークンの文脈に対応するため、長文でも分割せず1回で要約できる。
@@ -35,6 +37,7 @@ module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-groq-key, x-grok-key');
   if (req.method === 'OPTIONS') return res.status(200).end();
+  if (!requireLogin(req, res)) return;
   if (req.method !== 'POST') return res.status(405).json({ error: { message: 'METHOD_NOT_ALLOWED' } });
 
   const grokKey = req.headers['x-grok-key'];

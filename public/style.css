@@ -389,3 +389,19 @@ textarea { resize: vertical; min-height: 200px; font-family: monospace; }
 .groq-keys { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 6px 10px; align-items: center; margin-top: 6px; }
 .groq-keys input[type="radio"] { width: 18px; height: 18px; margin: 0; padding: 0; accent-color: var(--accent, #3b82f6); cursor: pointer; }
 .groq-keys input[type="password"] { width: 100%; min-width: 0; }
+
+/* ログイン */
+.login-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: var(--bg);
+}
+.login-box { width: 100%; max-width: 420px; margin: 0 auto; }
+.login-btn { display: block; margin-top: 16px; text-align: center; text-decoration: none; }
+.login-user { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 12px; color: var(--text-dim); }
+.login-user span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

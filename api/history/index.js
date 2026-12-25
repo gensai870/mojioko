@@ -4,7 +4,10 @@ const crypto = require('crypto');
 const { query, ensureSchema } = require('../../lib/db');
 const { makeUniqueTitle } = require('../../lib/titles');
 
+const { requireLogin } = require('../../lib/auth');
+
 module.exports = async function handler(req, res) {
+  if (!requireLogin(req, res)) return;
   if (req.method === 'GET') {
     const url = new URL(req.url, 'http://x');
     if (!url.searchParams.get('uniqueTitle')) return res.status(400).json({ error: { message: 'BAD_REQUEST' } });

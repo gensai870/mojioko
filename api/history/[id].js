@@ -1,6 +1,9 @@
 const { query, ensureSchema } = require('../../lib/db');
 
+const { requireLogin } = require('../../lib/auth');
+
 module.exports = async function handler(req, res) {
+  if (!requireLogin(req, res)) return;
   const url = new URL(req.url, 'http://x');
   const id = decodeURIComponent(url.pathname.split('/').pop());
 
