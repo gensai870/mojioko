@@ -42,6 +42,7 @@ try {
   await page.waitForFunction(() => /接続できました/.test(document.querySelector('#macStatus').textContent), null, { timeout: 30000 });
   console.log(await page.textContent('#macStatus'));
   for (const ext of ['wav', 'm4a', 'mp3', 'ogg', 'webm']) {
+    if (!fs.existsSync(path.join(repo, `audio/a.${ext}`))) continue;
     sent.length = 0;
     await page.setInputFiles('#fileInput', path.join(repo, `audio/a.${ext}`));
     await page.click('#startBtn');

@@ -1,7 +1,7 @@
 name: Build and test mac helper
 
 # Mac内だけの文字起こしの補助アプリ(mac/)を、macOS 26の環境でビルドして確かめる。
-# 秘密の値は使わない。Appleシリコンの試験にすべて通ったら、配布用のファイル(public/mac/)を同じブランチに書き戻す。
+# 秘密の値は使わない。試験にすべて通ったら、配布用のファイル(public/mac/)を同じブランチに書き戻す。
 on:
   push:
     branches-ignore: [main]
@@ -50,17 +50,21 @@ jobs:
           say -v Kyoko -o audio/a.aiff "本日は避難訓練の研修会にお集まりいただき、ありがとうございます。地震が起きたときは、まず身の安全を守ってください。次に、出口を確認します。" || say -o audio/a.aiff "This is a test of the evacuation training. Please protect yourself first."
           afconvert -f WAVE -d LEI16@16000 audio/a.aiff audio/a.wav
           afconvert -f m4af -d aac audio/a.aiff audio/a.m4a
-          command -v ffmpeg >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install -q ffmpeg >/dev/null 2>&1
-          ffmpeg -loglevel error -y -i audio/a.wav audio/a.mp3
-          ffmpeg -loglevel error -y -i audio/a.wav -c:a libopus audio/a.ogg
-          ffmpeg -loglevel error -y -i audio/a.wav -c:a libopus audio/a.webm   # macOSがそのまま読めない形式(ブラウザでの変換の確認用)
+          if [ "$(uname -m)" = arm64 ]; then   # Intelの環境ではffmpegの導入に時間がかかるため、macOS標準で作れる形式だけ試す
+            command -v ffmpeg >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install -q ffmpeg >/dev/null 2>&1
+            ffmpeg -loglevel error -y -i audio/a.wav audio/a.mp3
+            ffmpeg -loglevel error -y -i audio/a.wav -c:a libopus audio/a.ogg
+            ffmpeg -loglevel error -y -i audio/a.wav -c:a libopus audio/a.webm   # macOSがそのまま読めない形式(ブラウザでの変換の確認用)
+          fi
           ls -l audio
       - name: Transcribe each format
         run: |
-          for f in wav m4a mp3 ogg; do echo "== $f"; ./out/mojioko-mac --file audio/a.$f --lang ja-JP; done
+          for f in audio/a.{wav,m4a,mp3,ogg}; do [ -f $f ] || continue; echo "== $f"; ./out/mojioko-mac --file $f --lang ja-JP; done
           ./out/mojioko-mac --file audio/a.wav --lang ja-JP | grep -q 避難訓練
-          echo "== long"; ffmpeg -loglevel error -y -stream_loop 48 -i audio/a.wav audio/long.wav
-          time ./out/mojioko-mac --file audio/long.wav --lang ja-JP | (head -8; echo ...; tail -4)
+          if [ -f audio/a.mp3 ]; then
+            echo "== long"; ffmpeg -loglevel error -y -stream_loop 48 -i audio/a.wav audio/long.wav
+            time ./out/mojioko-mac --file audio/long.wav --lang ja-JP > "$RUNNER_TEMP/long.txt"; tail -3 "$RUNNER_TEMP/long.txt"
+          fi
       - name: HTTP and browser tests
         run: |
           mkdir -p "$RUNNER_TEMP/e2e" && cp mac/test/*.mjs "$RUNNER_TEMP/e2e/" && cd "$RUNNER_TEMP/e2e" && npm init -y >/dev/null && npm i --no-audit --no-fund playwright-core@1 >/dev/null
@@ -93,8 +97,8 @@ jobs:
           name: screenshot-${{ matrix.os }}
           path: out/*.png
       - name: Update shipped package
-        if: matrix.os == 'macos-26'
         run: |
+          git pull -q --ff-only   # 先に終わったほうが書き戻す
           SRC=$(shasum -a 256 mac/MojiokoMac.swift | cut -d' ' -f1)
           if [ "$(cat public/mac/SOURCE_SHA256 2>/dev/null)" = "$SRC" ]; then echo "ソースは前回から変わっていない"; exit 0; fi
           cp out/mojioko-mac.tar.gz public/mac/
