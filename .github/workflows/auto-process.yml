@@ -44,6 +44,7 @@ jobs:
           JOB_SHARED_SECRET: ${{ secrets.JOB_SHARED_SECRET }}
           AUTO_SOURCE_FOLDER_ID: ${{ secrets.AUTO_SOURCE_FOLDER_ID }}
           AUTO_SINCE: '2026-09-01'   # この日より前の録音は自動処理しない
+          SUMMARY_TEMPLATE: auto   # 自動処理で使う要約の型(standard / auto / deep / meeting)
           MAX_FILES_PER_RUN: ${{ github.event.inputs.max_files || '30' }}
           GOOGLE_DRIVE_UPLOAD_FOLDER_ID: ${{ secrets.GOOGLE_DRIVE_UPLOAD_FOLDER_ID }}
           XAI_API_KEY: ${{ secrets.XAI_API_KEY }}

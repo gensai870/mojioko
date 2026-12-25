@@ -10,7 +10,10 @@ module.exports = async function handler(req, res) {
     if (req.method === 'GET') {
       const r = await query(`SELECT * FROM history WHERE id = $1`, [id]);
       if (!r.rows.length) return res.status(404).json({ error: { message: 'NOT_FOUND' } });
-      return res.json(r.rows[0]);
+      const row = r.rows[0];
+      const v = await query(`SELECT template, content, created_at FROM summary_versions WHERE history_id = $1 ORDER BY id DESC`, [id]);
+      row.summaries = v.rows.length ? v.rows : row.summary ? [{ template: row.summary_template || 'standard', content: row.summary, created_at: null }] : [];
+      return res.json(row);
     }
 
     if (req.method === 'PATCH') {
@@ -23,7 +26,20 @@ module.exports = async function handler(req, res) {
         return res.status(400).json({ error: { message: 'INVALID_JSON' } });
       }
 
-      const allowed = ['summary', 'article', 'genre', 'summary_drive_saved', 'drive_saved', 'title', 'drive_text_file_id', 'full_text'];
+      // 要約を作り直すときは、前の要約を消さずに summary_versions に残す
+      if (typeof body.summary === 'string' && body.summary) {
+        await query(
+          `INSERT INTO summary_versions (history_id, template, content, created_at)
+           SELECT id, COALESCE(summary_template, 'standard'), summary, processed_at FROM history
+           WHERE id = $1 AND summary <> '' AND NOT EXISTS (SELECT 1 FROM summary_versions WHERE history_id = $1)`,
+          [id]
+        );
+        body.summary_template = body.summary_template || 'standard';
+        body.summary_drive_saved = body.summary_drive_saved || 0; // 新しい要約は、まだDriveに保存していない
+        await query(`INSERT INTO summary_versions (history_id, template, content) VALUES ($1, $2, $3)`, [id, body.summary_template, body.summary]);
+      }
+
+      const allowed = ['summary', 'summary_template', 'summary_notes', 'article', 'genre', 'summary_drive_saved', 'drive_saved', 'title', 'drive_text_file_id', 'full_text'];
       const sets = [];
       const values = [];
       for (const key of allowed) {

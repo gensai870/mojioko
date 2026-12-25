@@ -389,3 +389,31 @@ textarea { resize: vertical; min-height: 200px; font-family: monospace; }
 .groq-keys { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 6px 10px; align-items: center; margin-top: 6px; }
 .groq-keys input[type="radio"] { width: 18px; height: 18px; margin: 0; padding: 0; accent-color: var(--accent, #3b82f6); cursor: pointer; }
 .groq-keys input[type="password"] { width: 100%; min-width: 0; }
+
+/* 要約の型 */
+.summary-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 10px; }
+.summary-row select { width: auto; max-width: 100%; }
+.summary-row .help-text { margin: 0; }
+.template-dialog {
+  width: min(520px, calc(100vw - 32px));
+  padding: 20px;
+  background: var(--card-bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+.template-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+.template-dialog h2 { margin: 0 0 6px; }
+.template-option {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  margin-top: 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.template-option:has(input:checked) { border-color: var(--accent); }
+.template-option b, .template-option small { display: block; }
+.template-option small { margin-top: 2px; opacity: 0.75; line-height: 1.5; }

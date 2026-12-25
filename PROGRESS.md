@@ -93,3 +93,14 @@
 - Driveの録音: `/api/drive/download` は音声がVercelを通るため、このモードでは使わない。Googleから直接Macにダウンロードして②で選ぶ。
 - 制限: 話者の区別なし。固有名詞リスト(keyterms)はSpeechTranscriberが未対応。GitHub Actionsの自動処理では使えない。
 - 配布: `public/mac/install.sh`(配布ファイルのSHA-256を固定)と `public/mac/mojioko-mac.tar.gz`。補助アプリを変えてmain以外のブランチにpushすると、`.github/workflows/mac-helper.yml` がビルド・試験し、通れば配布ファイルとSHA-256を同じブランチに書き戻す。
+
+## 要約の型(テンプレート)(2026-12-26)
+
+- 型は4つ: `standard`(標準。今までの形式)、`auto`(内容に合わせる)、`deep`(じっくり整理)、`meeting`(会議メモ)。名前と説明は `public/summaryCore.js`、指示文は `lib/promptTemplates.js`。
+- 要約の手順は `public/summaryCore.js` に1つだけ置き、画面(`public/summaryUi.js`)と自動処理(`lib/grokJob.js`)の両方から使う。
+- Groq(gpt-oss)は1分8,000トークンまでで、「考える」分も出力の上限に数えられる。部分ごとの上限が小さいと、空や途中で切れた答えが返る。空のときは半分に分けてやり直す。
+- 抜き出した要点は `history.summary_notes` に残す。別の型で作り直すときと、1日の上限で止まった続きに使う。
+- 作り直す前の要約は `summary_versions` に残る。Driveには新しいファイルとして保存し、前のファイルは上書きしない。
+- 自動処理の型は、`.github/workflows/auto-process.yml` の `SUMMARY_TEMPLATE` で決める(未設定なら標準)。
+- Groqでの要約は `qwen/qwen3.8-27b` を使い、使えないとき(1日の上限、提供終了など)は `openai/gpt-oss-120b` に切り替える。qwenには「出力は1分1,000トークンまで」の制限があり、長い録音は数分かかる。
+- 要約に出てくる数字・担当・期限が元の文字起こしにないときは、最後に「※要確認」として並べる(gpt-oss-20bで、語られていない部署名や期限が作られたため)。
