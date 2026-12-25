@@ -51,7 +51,7 @@
 - **Stage 3: 要約・note記事・SNS投稿生成**(`api/chat.js`)。ローカル版の`groqChat.js`・`summaryTemplates.js`・各種プロンプトを移植する必要あり。
 - **Drive一覧のバッジ/アクションメニュー**: ローカル版と同じ「✓済」「要約済」等のステータスバッジ、「再文字起こし」「要約に進む」「その他▾(要約をドライブに保存/note記事を提案/X用投稿を生成/Insta用投稿を生成)」の導線をDriveファイル一覧に追加する(ユーザー依頼、着手中)。
 - **Stage 4: 履歴CRUD**(`api/history.js`)。
-- 簡易パスワードロック(`APP_PASSWORD`相当)、設定タブ。
+- 設定タブ。
 - TPM(要約用チャットモデルのトークン/分)メーター — Stage 3実装後に追加予定。ローカル版と同じ考え方(Groqレスポンスヘッダーの実測値)。
 
 ## 既知の制約(試験版としての割り切り)
@@ -104,3 +104,12 @@
 - 自動処理の型は、`.github/workflows/auto-process.yml` の `SUMMARY_TEMPLATE` で決める(未設定なら標準)。
 - Groqでの要約は `qwen/qwen3.8-27b` を使い、使えないとき(1日の上限、提供終了など)は `openai/gpt-oss-120b` に切り替える。qwenには「出力は1分1,000トークンまで」の制限があり、長い録音は数分かかる。
 - 要約に出てくる数字・担当・期限が元の文字起こしにないときは、最後に「※要確認」として並べる(gpt-oss-20bで、語られていない部署名や期限が作られたため)。
+
+## ログイン(2026-12)
+
+- Googleアカウントでログインし、許可した人だけがAPIを使える(`lib/auth.js`)。すべてのAPIはサーバー側で断り、画面(`public/login.js`)は案内だけを受け持つ。画面のファイルそのもの(`public/`)は誰でも開ける。
+- 許可する人: `lib/auth.js` の `DEFAULT_ALLOWED`、またはVercelの環境変数 `LOGIN_ALLOWED`(こちらが優先。変えたら再デプロイ)。`@組織のドメイン` / メールアドレス / `sha256:…` をカンマ区切り。空なら誰も入れない。
+- Google Cloudの設定は追加不要。Drive連携と同じOAuthクライアントと戻り先(`/api/drive/oauth2callback`)を共用し、`state` でログインとDrive連携を見分ける。ログインのトークンはDrive連携のトークンとは別で、保存しない。
+- ログイン状態は署名つきクッキー(30日。使っていれば自動で延びる)。鍵は `GOOGLE_CLIENT_SECRET` から作るので、これを変えると全員ログインし直しになる。
+- ログインなしで受け付けるのは、`/api/drive/job-token`(自動処理用。`JOB_SHARED_SECRET` で確認)、`/api/drive/oauth2callback`(`state` で確認)、`/api/cron/keepalive`(DBの休止防止だけ)、`/api/auth/*`。
+- 新しいAPIを足すときは、入口で `requireLogin(req, res)` を呼ぶ。`npm test` が、呼び忘れたAPIを見つける。
