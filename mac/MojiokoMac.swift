@@ -68,6 +68,24 @@ func openAudio(_ url: URL) throws -> AVAudioFile {
 }
 
 func transcribe(_ file: AVAudioFile, language: String, emit: @escaping @Sendable (Event) throws -> Void) async throws {
+    #if TESTING
+    // 仮想マシンでは音声認識が使えないため、試験用のビルドだけ、音声を最後まで読んで決まった文を返す
+    if !SpeechTranscriber.isAvailable {
+        let duration = Double(file.length) / file.processingFormat.sampleRate
+        try emit(.start(duration: duration))
+        let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 65536)!
+        var frames = 0
+        while file.framePosition < file.length {
+            try file.read(into: buffer)
+            if buffer.frameLength == 0 { break }
+            frames += Int(buffer.frameLength)
+        }
+        try await Task.sleep(for: .seconds(1))
+        try emit(.segment(Segment(start: 0, end: 1.5, text: "試験用の文です。"), progress: 0.5))
+        try emit(.segment(Segment(start: 1.5, end: duration, text: "読めた長さは\(String(format: "%.1f", Double(frames) / file.processingFormat.sampleRate))秒です。"), progress: 1))
+        return
+    }
+    #endif
     guard SpeechTranscriber.isAvailable else {
         throw AppError(message: "このMacでは、macOSの新しい音声認識が使えません(AppleシリコンのMacが必要です)")
     }
@@ -177,7 +195,13 @@ final class Connection: @unchecked Sendable {
         defer { lock.unlock() }
         guard !closed else { return }
         closed = true
+        // 本文を読み残したまま閉じると、断った理由が相手に届かないことがある。残りを読み捨ててから閉じる(最大30秒)
         shutdown(fd, SHUT_WR)
+        var wait = timeval(tv_sec: 2, tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
+        var sink = [UInt8](repeating: 0, count: 1 << 16)
+        let limit = Date().addingTimeInterval(30)
+        while Date() < limit, Darwin.read(fd, &sink, sink.count) > 0 {}
         Darwin.close(fd)
     }
 }

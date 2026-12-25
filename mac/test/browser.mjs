@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 
 const repo = process.env.REPO;
-const p = spawn(path.join(repo, 'out/mojioko-mac'), [], { stdio: 'inherit' });
+const p = spawn(path.join(repo, 'out/mojioko-mac-test'), [], { stdio: 'inherit' });
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
 const browser = await chromium.launch({ channel: 'chrome' });
 console.log('chrome', browser.version());

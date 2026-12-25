@@ -26,6 +26,9 @@ jobs:
           codesign -dv out/mojioko-mac
           tar -czf out/mojioko-mac.tar.gz -C out mojioko-mac
           shasum -a 256 out/mojioko-mac.tar.gz; ls -l out
+          swiftc -D TESTING -parse-as-library -swift-version 6 -target arm64-apple-macos26.0 mac/MojiokoMac.swift -o out/mojioko-mac-test &
+          swiftc -parse-as-library -swift-version 6 -target arm64-apple-macos26.0 mac/test/probe.swift -o out/probe &
+          wait
       - uses: actions/upload-artifact@v4
         with:
           name: mojioko-mac
@@ -39,14 +42,20 @@ jobs:
           say -v Kyoko -o audio/a.aiff "本日は避難訓練の研修会にお集まりいただき、ありがとうございます。地震が起きたときは、まず身の安全を守ってください。次に、出口を確認します。" || say -o audio/a.aiff "This is a test of the evacuation training. Please protect yourself first."
           afconvert -f WAVE -d LEI16@16000 audio/a.aiff audio/a.wav
           afconvert -f m4af -d aac audio/a.aiff audio/a.m4a
-          command -v ffmpeg || brew install -q ffmpeg
+          command -v ffmpeg >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install -q ffmpeg >/dev/null 2>&1
           ffmpeg -loglevel error -y -i audio/a.wav audio/a.mp3
           ffmpeg -loglevel error -y -i audio/a.wav -c:a libopus audio/a.ogg
           ls -l audio
-      - name: Transcribe files directly
-        run: |
-          for f in wav m4a mp3 ogg; do echo "== $f"; ./out/mojioko-mac --file audio/a.$f --lang ja-JP || echo "(failed: $f)"; done
+      - name: Probe older engines
+        run: ./out/probe audio/a.wav || true
+      - name: Read each format
+        run: for f in wav m4a mp3 ogg; do echo "== $f"; ./out/mojioko-mac-test --file audio/a.$f --lang ja-JP || echo "(failed $f)"; done
       - name: HTTP and browser tests
         run: |
           mkdir -p "$RUNNER_TEMP/e2e" && cp mac/test/*.mjs "$RUNNER_TEMP/e2e/" && cd "$RUNNER_TEMP/e2e" && npm init -y >/dev/null && npm i --no-audit --no-fund playwright-core@1 >/dev/null
           REPO="$GITHUB_WORKSPACE" node helper.mjs && REPO="$GITHUB_WORKSPACE" node browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshot
+          path: out/*.png
