@@ -73,11 +73,11 @@
   function cleanOutput(raw) {
     let t = String(raw || '').trim().replace(/^```(?:markdown|md)?\s*\n([\s\S]*?)\n```$/i, '$1').trim();
     t = t.replace(/^(?:[*#\s【]*(?:出力|要約|会議メモ)[】*\s:：]*\n+)+(?=\S)/, '');
-    // 語られていない担当・期限の「(担当: —、期限: —)」は、読みにくいだけなので消す
-    t = t.replace(/[(（]\s*担当\s*[:：]\s*[-—–ー]+\s*[、,]\s*期限\s*[:：]\s*[-—–ー]+\s*[)）]/g, '')
-      .replace(/担当\s*[:：]\s*[-—–ー]+\s*[、,]\s*(?=期限\s*[:：])/g, '')
-      .replace(/[、,]\s*期限\s*[:：]\s*[-—–ー]+\s*(?=[)）])/g, '')
-      .replace(/[(（]\s*(?:担当|期限)\s*[:：]\s*[-—–ー]+\s*[)）]/g, '')
+    // 語られていない担当・期限の「(担当: —、期限: 不明)」は、読みにくいだけなので消す
+    const none = '(?:[-—–ー]+|不明|未定|なし)';
+    t = t.replace(new RegExp(`担当\\s*[:：]\\s*${none}\\s*[、,]\\s*(?=期限\\s*[:：])`, 'g'), '')
+      .replace(new RegExp(`[、,]\\s*期限\\s*[:：]\\s*${none}\\s*(?=[)）])`, 'g'), '')
+      .replace(new RegExp(`\\s*[(（]\\s*(?:担当|期限)\\s*[:：]\\s*${none}\\s*[)）]`, 'g'), '')
       .replace(/[ \t]+$/gm, '').replace(/\n-{3,}\s*$/, '');
     return t.trim();
   }
@@ -132,7 +132,7 @@
     const found = [];
     const add = (kind, value) => {
       for (const raw of value.split(/[、,・/]|と(?=話者)/)) {
-        const v = norm(raw).replace(/\((?:要確認|推定)\)/g, '');
+        const v = norm(raw).replace(/\((?:要確認|推定)\)/g, '').replace(/^\d{4}年(?=\D)/, '');
         if (blank.test(v)) continue;
         const core = v.replace(/(?:さん|くん|君|氏|先生|様|側|の担当者?)$/, '').replace(/(?:以内|まで(?:に)?|ごろ|頃|以降|以後|中|予定|を目途に?)+$/, '');
         if (kind === '期限' && /^(?:\d+年)?\d+月(?:\d+日)?|^\d+日/.test(core) && [...numbersIn(core)].every((n) => known.has(n))) continue;
