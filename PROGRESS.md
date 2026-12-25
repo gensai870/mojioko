@@ -92,4 +92,4 @@
 - 文章の扱い: 既定では文章もサーバーに送らない(タイトル・要約・履歴・Drive保存なし)。チェックを入れると、文章だけをクラウドに送ってそれらを使う。
 - Driveの録音: `/api/drive/download` は音声がVercelを通るため、このモードでは使わない。Googleから直接Macにダウンロードして②で選ぶ。
 - 制限: 話者の区別なし。固有名詞リスト(keyterms)はSpeechTranscriberが未対応。GitHub Actionsの自動処理では使えない。
-- 配布: `public/mac/install.sh`(配布ファイルのSHA-256を固定)と `public/mac/mojioko-mac.tar.gz`。補助アプリを変えたら `.github/workflows/mac-helper.yml` の成果物に差し替え、install.sh の `SHA256` も更新する。
+- 配布: `public/mac/install.sh`(配布ファイルのSHA-256を固定)と `public/mac/mojioko-mac.tar.gz`。補助アプリを変えてmain以外のブランチにpushすると、`.github/workflows/mac-helper.yml` がビルド・試験し、通れば配布ファイルとSHA-256を同じブランチに書き戻す。

@@ -1,14 +1,14 @@
 name: Build and test mac helper
 
 # Mac内だけの文字起こしの補助アプリ(mac/)を、macOS 26の環境でビルドして確かめる。
-# 秘密の値は使わない。配布用のファイルは成果物(artifact)として残す。
+# 秘密の値は使わない。Appleシリコンの試験にすべて通ったら、配布用のファイル(public/mac/)を同じブランチに書き戻す。
 on:
   push:
     branches-ignore: [main]
     paths: ['mac/**', 'public/**', '.github/workflows/mac-helper.yml']
 
 permissions:
-  contents: read
+  contents: write   # 配布用ファイルの書き戻しだけに使う(mainでは動かない)
 
 concurrency:
   group: mac-helper-${{ github.ref }}
@@ -92,3 +92,16 @@ jobs:
         with:
           name: screenshot-${{ matrix.os }}
           path: out/*.png
+      - name: Update shipped package
+        if: matrix.os == 'macos-26'
+        run: |
+          SRC=$(shasum -a 256 mac/MojiokoMac.swift | cut -d' ' -f1)
+          if [ "$(cat public/mac/SOURCE_SHA256 2>/dev/null)" = "$SRC" ]; then echo "ソースは前回から変わっていない"; exit 0; fi
+          cp out/mojioko-mac.tar.gz public/mac/
+          echo "$SRC" > public/mac/SOURCE_SHA256
+          SHA=$(shasum -a 256 public/mac/mojioko-mac.tar.gz | cut -d' ' -f1)
+          sed -i '' "s/^SHA256=.*/SHA256=\"$SHA\"/" public/mac/install.sh
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/mac && git commit -m "Update mac helper package (built and tested in CI)"
+          git push
