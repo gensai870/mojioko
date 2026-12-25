@@ -24,15 +24,15 @@ jobs:
         run: |
           sw_vers; swift --version
           mkdir -p out
-          swiftc -O -parse-as-library -swift-version 6 -target arm64-apple-macos26.0 mac/MojiokoMac.swift -o out/mojioko-mac
+          swiftc -O -parse-as-library -swift-version 6 -target arm64-apple-macos26.0 mac/MojiokoMac.swift -o out/arm64 &
+          swiftc -O -parse-as-library -swift-version 6 -target x86_64-apple-macos26.0 mac/MojiokoMac.swift -o out/x86_64 &
+          wait
+          lipo -create out/arm64 out/x86_64 -output out/mojioko-mac
           strip out/mojioko-mac
           codesign --force --sign - --identifier app.mojioko.mac out/mojioko-mac
           codesign -dv out/mojioko-mac
           tar -czf out/mojioko-mac.tar.gz -C out mojioko-mac
           shasum -a 256 out/mojioko-mac.tar.gz; ls -l out
-          swiftc -D TESTING -parse-as-library -swift-version 6 -target arm64-apple-macos26.0 mac/MojiokoMac.swift -o out/mojioko-mac-test &
-          swiftc -parse-as-library -swift-version 6 -target arm64-apple-macos26.0 mac/test/probe.swift -o out/probe &
-          wait
       - uses: actions/upload-artifact@v4
         with:
           name: mojioko-mac
@@ -50,10 +50,12 @@ jobs:
           ffmpeg -loglevel error -y -i audio/a.wav audio/a.mp3
           ffmpeg -loglevel error -y -i audio/a.wav -c:a libopus audio/a.ogg
           ls -l audio
-      - name: Probe older engines
-        run: ./out/probe audio/a.wav || true
-      - name: Read each format
-        run: for f in wav m4a mp3 ogg; do echo "== $f"; ./out/mojioko-mac-test --file audio/a.$f --lang ja-JP || echo "(failed $f)"; done
+      - name: Transcribe each format
+        run: |
+          for f in wav m4a mp3 ogg; do echo "== $f"; ./out/mojioko-mac --file audio/a.$f --lang ja-JP; done
+          ./out/mojioko-mac --file audio/a.wav --lang ja-JP | grep -q 避難訓練
+          echo "== long"; ffmpeg -loglevel error -y -stream_loop 48 -i audio/a.wav audio/long.wav
+          time ./out/mojioko-mac --file audio/long.wav --lang ja-JP | (head -8; echo ...; tail -4)
       - name: HTTP and browser tests
         run: |
           mkdir -p "$RUNNER_TEMP/e2e" && cp mac/test/*.mjs "$RUNNER_TEMP/e2e/" && cd "$RUNNER_TEMP/e2e" && npm init -y >/dev/null && npm i --no-audit --no-fund playwright-core@1 >/dev/null

@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 
 const PORT = 47899;
 const OK = 'https://mojioko.vercel.app';
-const p = spawn(path.join(process.env.REPO, 'out/mojioko-mac-test'), ['--port', String(PORT)], { stdio: 'inherit' });
+const p = spawn(path.join(process.env.REPO, 'out/mojioko-mac'), ['--port', String(PORT)], { stdio: 'inherit' });
 const call = (method, url, headers = {}, body) => new Promise((resolve, reject) => {
   const r = http.request({ host: '127.0.0.1', port: PORT, method, path: url, headers: { Host: `127.0.0.1:${PORT}`, ...headers } }, (res) => {
     let b = ''; res.on('data', (d) => (b += d)); res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: b }));

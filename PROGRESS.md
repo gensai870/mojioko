@@ -86,7 +86,7 @@
 
 ## Mac内だけの文字起こし(2026-12)
 
-- ①のエンジンで「Mac内だけで処理」を選ぶと、macOS標準の音声認識(SpeechAnalyzer / SpeechTranscriber、macOS 26以降)で文字起こしする。音声はどのサーバーにも送らない。失敗してもGroq/Grokには切り替えない。
+- ①のエンジンで「Mac内だけで処理」を選ぶと、macOS標準の音声認識(SpeechAnalyzer / SpeechTranscriber、macOS 26以降。使えないMacではDictationTranscriber)で文字起こしする。音声はどのサーバーにも送らない。失敗してもGroq/Grokには切り替えない。
 - 仕組み: ブラウザからは音声認識を直接呼べないため、Macに補助アプリ(`mac/MojiokoMac.swift`)を常駐させ、画面(`public/macLocal.js`)から `http://127.0.0.1:47821` に音声を渡す。補助アプリは127.0.0.1だけで待ち受け、Originが `https://mojioko.vercel.app` のリクエストだけを受ける。
 - Safariはhttpsの画面から127.0.0.1への通信を止めるため使えない(WebKit bug 171934)。Chrome / Edgeを使う。
 - 文章の扱い: 既定では文章もサーバーに送らない(タイトル・要約・履歴・Drive保存なし)。チェックを入れると、文章だけをクラウドに送ってそれらを使う。

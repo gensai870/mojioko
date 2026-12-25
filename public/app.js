@@ -126,10 +126,10 @@ async function checkMacHelper() {
     const h = await macHelperHealth();
     $('#macStatus').textContent = h.available
       ? `補助アプリ: 接続できました(v${h.version})`
-      : '補助アプリ: 接続できましたが、このMacではmacOSの新しい音声認識が使えません';
+      : '補助アプリ: 接続できましたが、このMacではmacOSの音声認識が使えません';
     $('#macInstall').style.display = 'none';
   } catch (_) {
-    $('#macStatus').textContent = '補助アプリ: 接続できません。まだ入れていないか、ブラウザがアクセスを許可していません';
+    $('#macStatus').textContent = '補助アプリ: 接続できません。まだ入れていないか、ブラウザがアクセスを許可していません(アドレスバー左のアイコン → サイトの設定で、デバイス上のアプリ・ローカルネットワークへのアクセスを許可してください)';
     $('#macInstall').style.display = 'block';
   }
 }

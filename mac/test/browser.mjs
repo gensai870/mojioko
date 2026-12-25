@@ -2,22 +2,19 @@
 // 音声が127.0.0.1以外に送られないことを確かめる
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 
 const repo = process.env.REPO;
-const p = spawn(path.join(repo, 'out/mojioko-mac-test'), [], { stdio: 'inherit' });
+const p = spawn(path.join(repo, 'out/mojioko-mac'), [], { stdio: 'inherit' });
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
-const browser = await chromium.launch({ channel: 'chrome' });
-console.log('chrome', browser.version());
+const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'prof-')), { channel: 'chrome', acceptDownloads: true });
 let failed = false;
 try {
-  const ctx = await browser.newContext({ acceptDownloads: true });
-  for (const perm of ['loopback-network', 'local-network-access']) {
-    try { await ctx.grantPermissions([perm], { origin: 'https://mojioko.vercel.app' }); console.log('granted', perm); } catch (e) { console.log('cannot grant', perm, e.message.split('\n')[0]); }
-  }
   const page = await ctx.newPage();
+  console.log(await page.evaluate(() => navigator.userAgent));
   const sent = [];
   page.on('request', (r) => sent.push({ url: r.url(), method: r.method(), size: r.postDataBuffer()?.length || 0, body: r.postData() || '' }));
   page.on('pageerror', (e) => { console.log('pageerror', e.message); failed = true; });
@@ -33,8 +30,16 @@ try {
   });
   await page.goto('https://mojioko.vercel.app/');
   await page.selectOption('#optEngine', 'mac');
+  // 許可していないとき: 案内が出るだけで、どこにも送らない
   await page.click('#macCheckBtn');
-  await page.waitForFunction(() => /接続でき/.test(document.querySelector('#macStatus').textContent), null, { timeout: 30000 });
+  await page.waitForFunction(() => /接続でき/.test(document.querySelector('#macStatus').textContent), null, { timeout: 70000 });
+  console.log('許可前:', await page.textContent('#macStatus'));
+  const cdp = await ctx.newCDPSession(page);
+  for (const name of ['loopback-network', 'local-network-access']) {
+    try { await cdp.send('Browser.setPermission', { origin: 'https://mojioko.vercel.app', permission: { name }, setting: 'granted' }); console.log('granted', name); } catch (e) { console.log('cannot grant', name, e.message.split('\n')[0]); }
+  }
+  await page.click('#macCheckBtn');
+  await page.waitForFunction(() => /接続できました/.test(document.querySelector('#macStatus').textContent), null, { timeout: 30000 });
   console.log(await page.textContent('#macStatus'));
   for (const ext of ['wav', 'm4a', 'mp3', 'ogg']) {
     sent.length = 0;
@@ -68,5 +73,5 @@ try {
   assert.ok(sent.every((r) => r.url.startsWith('http://127.0.0.1') || r.method === 'GET'));
   await page.screenshot({ path: path.join(repo, 'out/mac-mode.png'), fullPage: true });
   console.log(failed ? 'browser: 一部失敗' : 'browser: OK');
-} finally { await browser.close(); p.kill(); }
+} finally { await ctx.close(); p.kill(); }
 process.exit(failed ? 1 : 0);
