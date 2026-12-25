@@ -3,11 +3,13 @@
 //   - 定期実行(1日2回): 未処理の音声(0.5MB以下の保留ファイルと、AUTO_SINCEより前の録音は除く)
 //   - Web画面からの手動起動: FILE_IDS に指定されたファイルだけ(処理済みでも再処理。開始日は無視)
 // 環境変数: AUTO_SOURCE_FOLDER_ID(対象フォルダ。無ければ GOOGLE_DRIVE_FOLDER_ID)、AUTO_SINCE(YYYY-MM-DD)、MAX_FILES_PER_RUN
-const { processDriveFile, AUDIO_EXT, HOLD_MAX_BYTES } = require('../lib/grokJob');
+const { processDriveFile, retryMissingSummaries, AUDIO_EXT, HOLD_MAX_BYTES } = require('../lib/grokJob');
+const { recordingDate } = require('../lib/recordingName');
 
 // 対象の選び方(単体で試験できるよう関数に分けている)
 function selectTargets(all, processedIds, { requested = [], since = '', max = 30 } = {}) {
   let targets;
+  let held = []; // 短い(0.5MB以下)ため保留にした未処理の音声
   if (requested.length) {
     const byId = new Map(all.map((f) => [f.id, f]));
     targets = requested.map((id) => byId.get(id)).filter((f) => f && AUDIO_EXT.test(f.name));
@@ -30,18 +32,19 @@ function selectTargets(all, processedIds, { requested = [], since = '', max = 30
       if (g.some((x) => x.id !== f.id && processedIds.has(x.id))) return true;
       return [...g].sort((a, b) => a.name.localeCompare(b.name, 'ja'))[0].id !== f.id;
     };
-    targets = all.filter((f) => {
-      if (!AUDIO_EXT.test(f.name) || processedIds.has(f.id) || !(Number(f.size) > HOLD_MAX_BYTES)) return false;
-      if (isDuplicate(f)) return false;
+    const pending = all.filter((f) => {
+      if (!AUDIO_EXT.test(f.name) || processedIds.has(f.id) || isDuplicate(f)) return false;
       if (since) {
-        const m = f.name.match(/^(\d{4}-\d{2}-\d{2})/);
-        if (!m || m[1] < since) return false; // 日付が読めない、または開始日より前は対象外
+        const d = recordingDate(f);
+        if (d && d < since) return false; // 開始日より前は対象外
       }
       return true;
     });
+    targets = pending.filter((f) => Number(f.size) > HOLD_MAX_BYTES);
+    held = pending.filter((f) => Number(f.size) > 0 && Number(f.size) <= HOLD_MAX_BYTES);
   }
   targets.sort((a, b) => a.name.localeCompare(b.name, 'ja')); // 古い順
-  return { targets: targets.slice(0, max), total: targets.length };
+  return { targets: targets.slice(0, max), total: targets.length, held };
 }
 
 async function main() {
@@ -70,10 +73,11 @@ async function main() {
   if (runId) await query('DELETE FROM job_log WHERE created_at < now() - interval \'7 days\'').catch(() => {});
   const all = await drive.listFilesInFolder(folderId);
   const processed = requested.length ? new Set() : new Set((await query(`SELECT file_id FROM drive_processed`)).rows.map((r) => r.file_id));
-  const { targets, total } = selectTargets(all, processed, { requested, since, max });
+  const { targets, total, held } = selectTargets(all, processed, { requested, since, max });
   say(requested.length
     ? `手動指定: ${requested.length}件中、フォルダ内の音声が見つかったのは${total}件`
     : `定期実行: 開始日${since || '(指定なし)'}以降で未処理の音声は${total}件`);
+  if (held.length) say(`短い録音(0.5MB以下)のため保留: ${held.length}件。必要なものは画面の「バックグラウンドで処理」で文字起こしできます`);
   if (total > targets.length) say(`1回の上限(${max}件)のため、残り${total - targets.length}件は次回に回します`);
 
   let ok = 0;
@@ -92,6 +96,10 @@ async function main() {
       say(`[${i + 1}/${targets.length}] 失敗: ${f.name}: ${e.message}`, true);
       if (e.fatal) { say('キー不正または残高不足のため、以降の処理を中止します', true); break; }
     }
+  }
+  // 前にGroqの制限で要約だけ作れなかった分を作り直す(新しい録音の処理が終わってから。定期実行のときだけ)
+  if (!stoppedBy && !requested.length) {
+    try { await retryMissingSummaries(uploadFolderId, say); } catch (e) { say(`要約の作り直しに失敗: ${e.message}`, true); }
   }
   if (stoppedBy) {
     const done = ok + failed.length;
