@@ -1400,7 +1400,8 @@ async function postChatWithRetry(promptType, content, maxTokens, options) {
   const useGroq = currentEngine() === 'groq';
   if (!(useGroq ? hasGroqKey() : localStorage.getItem(GROK_KEY_STORAGE))) throw new Error(`${useGroq ? 'Groq' : 'Grok'} APIキーを入力してください`);
   let networkRetries = 0;
-  for (let attempt = 0; attempt <= 6; attempt++) {
+  const maxRetries = options ? 15 : 6; // 要約は、1分ごとの制限を待ちながら何度も送る
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
     const keyHeader = useGroq ? { 'x-groq-key': currentGroqKey() } : { 'x-grok-key': localStorage.getItem(GROK_KEY_STORAGE) };
     let res;
     try {
