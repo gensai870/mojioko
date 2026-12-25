@@ -107,9 +107,9 @@
 
 ## ログイン(2026-12)
 
-- Googleアカウントでログインし、許可した人だけがAPIを使える(`lib/auth.js`)。すべてのAPIはサーバー側で断り、画面(`public/login.js`)は案内だけを受け持つ。画面のファイルそのもの(`public/`)は誰でも開ける。
-- 許可する人: `lib/auth.js` の `DEFAULT_ALLOWED`、またはVercelの環境変数 `LOGIN_ALLOWED`(こちらが優先。変えたら再デプロイ)。`@組織のドメイン` / メールアドレス / `sha256:…` をカンマ区切り。空なら誰も入れない。
-- Google Cloudの設定は追加不要。Drive連携と同じOAuthクライアントと戻り先(`/api/drive/oauth2callback`)を共用し、`state` でログインとDrive連携を見分ける。ログインのトークンはDrive連携のトークンとは別で、保存しない。
-- ログイン状態は署名つきクッキー(30日。使っていれば自動で延びる)。鍵は `GOOGLE_CLIENT_SECRET` から作るので、これを変えると全員ログインし直しになる。
-- ログインなしで受け付けるのは、`/api/drive/job-token`(自動処理用。`JOB_SHARED_SECRET` で確認)、`/api/drive/oauth2callback`(`state` で確認)、`/api/cron/keepalive`(DBの休止防止だけ)、`/api/auth/*`。
+- 共通のパスワードを知っている人だけがAPIを使える(`lib/auth.js`)。すべてのAPIはサーバー側で断り、画面(`public/login.js`)は入力だけを受け持つ。画面のファイルそのもの(`public/`)は誰でも開ける。
+- パスワード: Vercelの環境変数 `LOGIN_PASSWORD`(Production、12文字以上)。未設定・短すぎるときは誰も入れない。変えたら再デプロイする。変えると、それまでのログインはすべて無効になる。リポジトリやチャットには書かない。
+- ログイン状態は署名つきクッキー(30日。使っていれば自動で延びる)。鍵は `GOOGLE_CLIENT_SECRET` と `LOGIN_PASSWORD` から作る。
+- 総当たり対策: 15分に、同じ接続元で8回、全体で200回まで(`login_attempts` 表)。DBが使えないときは入れない。
+- ログインなしで受け付けるのは、`/api/drive/job-token`(自動処理用。`JOB_SHARED_SECRET` で確認)、`/api/drive/oauth2callback`(中でログインと `state` を確認)、`/api/cron/keepalive`(DBの休止防止だけ)、`/api/auth/*`。
 - 新しいAPIを足すときは、入口で `requireLogin(req, res)` を呼ぶ。`npm test` が、呼び忘れたAPIを見つける。

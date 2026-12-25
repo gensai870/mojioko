@@ -1,30 +1,49 @@
-// ログイン: /api/auth/login(Googleへ移動)、/api/auth/me(ログイン中か)、/api/auth/logout。
-// Googleから戻る先は、登録済みの /api/drive/oauth2callback を共用する。
+// ログイン: POST /api/auth/login(パスワードを確かめる)、GET /api/auth/me(ログイン中か)、POST /api/auth/logout
 const auth = require('../../lib/auth');
-const { loginUrl, isConfigured } = require('../../lib/googleDrive');
+
+const MAX_BODY = 4096;
+async function readPassword(req) {
+  if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) return null;
+  let body = '';
+  for await (const chunk of req) {
+    body += chunk;
+    if (body.length > MAX_BODY) return null;
+  }
+  try {
+    const p = JSON.parse(body).password;
+    return typeof p === 'string' && p ? p : null;
+  } catch (_) { return null; }
+}
 
 module.exports = async function handler(req, res) {
   const action = new URL(req.url, 'http://x').pathname.split('/').pop();
+  const fail = (status, message) => res.status(status).json({ error: { message } });
   res.setHeader('Cache-Control', 'no-store');
   try {
     if (action === 'me' && req.method === 'GET') {
-      const user = auth.currentUser(req);
-      if (!user) return res.status(401).json({ loggedIn: false });
-      auth.renewIfOld(res, user);
-      return res.json({ loggedIn: true, email: user.email });
+      const session = auth.currentSession(req);
+      if (!session) return res.status(401).json({ loggedIn: false, ready: auth.isReady() });
+      auth.renewIfOld(res, session);
+      return res.json({ loggedIn: true });
     }
-    if (action === 'login' && req.method === 'GET') {
-      if (!isConfigured()) return res.status(503).send('Googleログインが未設定です');
-      res.setHeader('Location', loginUrl(auth.startOAuth(res, 'login')));
-      return res.status(302).end();
+    if (action === 'login' && req.method === 'POST') {
+      if (!auth.isReady()) return fail(503, 'パスワードがまだ設定されていないため、誰もログインできません');
+      const password = await readPassword(req);
+      if (!password) return fail(400, 'パスワードを入力してください');
+      const r = await auth.tryLogin(req, password);
+      if (r.ok) { auth.setSession(res); return res.json({ ok: true }); }
+      if (r.wait) { res.setHeader('Retry-After', String(r.wait)); return fail(429, `間違いが続いたため、いまは試せません。約${Math.ceil(r.wait / 60)}分後にもう一度お試しください`); }
+      return fail(401, 'パスワードが違います');
     }
     if (action === 'logout' && req.method === 'POST') {
       auth.clearSession(res);
       return res.json({ ok: true });
     }
-    return res.status(404).json({ error: { message: 'NOT_FOUND' } });
+    return fail(404, 'NOT_FOUND');
   } catch (e) {
     console.error('auth error:', e.message);
-    if (!res.headersSent) res.status(500).json({ error: { message: 'ログインの処理に失敗しました' } });
+    if (!res.headersSent) fail(503, 'いまログインを確かめられません。少し待ってからお試しください');
   }
 };
+
+module.exports.config = { api: { bodyParser: false } };

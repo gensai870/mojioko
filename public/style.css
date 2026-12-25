@@ -402,9 +402,9 @@ textarea { resize: vertical; min-height: 200px; font-family: monospace; }
   background: var(--bg);
 }
 .login-box { width: 100%; max-width: 420px; margin: 0 auto; }
-.login-btn { display: block; margin-top: 16px; text-align: center; text-decoration: none; }
-.login-user { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 12px; color: var(--text-dim); }
-.login-user span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.login-box label { display: block; margin-bottom: 8px; font-size: 13px; color: var(--text-dim); }
+.login-message { min-height: 1.4em; margin: 8px 0; color: var(--danger); }
+.login-btn { display: block; width: 100%; }
 
 /* 要約の型 */
 .summary-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 10px; }

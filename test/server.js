@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 
 const root = path.join(__dirname, '..');
-const fake = { who: { email: 'ok@example.jp', email_verified: true }, sql: [], driveCalls: [] };
+const fake = { sql: [], driveCalls: [], tries: new Map(), dbDown: false };
 
 class OAuth2 {
   constructor(id, secret, redirect) { Object.assign(this, { id, secret, redirect, listeners: [], credentials: {} }); }
@@ -13,19 +13,25 @@ class OAuth2 {
   setCredentials(c) { this.credentials = c; }
   generateAuthUrl(o) { return `https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({ ...o, scope: [].concat(o.scope).join(' '), client_id: this.id, redirect_uri: this.redirect })}`; }
   async getToken(code) { // 本物と同じく、受け取ったトークンを tokens イベントでも知らせる
-    if (code === 'bad') throw new Error('invalid_grant');
-    const tokens = { id_token: 'fake', access_token: `at-${code}`, refresh_token: `rt-${code}` };
+    const tokens = { access_token: `at-${code}`, refresh_token: `rt-${code}` };
     this.listeners.forEach((f) => f(tokens));
     return { tokens };
   }
-  async verifyIdToken({ audience }) { if (audience !== this.id) throw new Error('aud'); return { getPayload: () => fake.who }; }
   async getAccessToken() { return { token: 'short-lived' }; }
 }
 const files = new Proxy({}, { get: (_, m) => async (params, opts) => { fake.driveCalls.push(m); if (opts?.responseType) return { data: new ArrayBuffer(4) }; return { data: m === 'list' ? { files: [] } : { id: 'f1', name: 'x', mimeType: 'text/plain' } }; } });
 const stubs = {
   googleapis: { google: { auth: { OAuth2 }, drive: () => ({ files }) } },
   pg: { Pool: class { async query(sql, params) {
+    if (fake.dbDown) throw new Error('db down');
     fake.sql.push({ sql, params });
+    if (/INSERT INTO login_attempts/.test(sql)) { // 本物のSQLと同じ数え方
+      const b = fake.tries.get(params[0]);
+      const v = b && b.reset > Date.now() ? { ...b, tries: b.tries + 1 } : { tries: 1, reset: Date.now() + 15 * 60e3 };
+      fake.tries.set(params[0], v);
+      return { rows: [{ tries: v.tries, wait: Math.ceil((v.reset - Date.now()) / 1000) }] };
+    }
+    if (/DELETE FROM login_attempts/.test(sql)) { fake.tries.delete(params[0]); return { rows: [] }; }
     if (/SELECT refresh_token/.test(sql)) return { rows: [{ refresh_token: 'r', access_token: 'a', expiry_date: String(Date.now() + 3600e3) }] };
     if (/SELECT \* FROM history/.test(sql)) return { rows: [{ id: params[0], full_text: 'x' }] };
     return { rows: [] };

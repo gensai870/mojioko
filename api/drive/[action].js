@@ -24,36 +24,21 @@ async function handleStatus(req, res) {
 
 async function handleAuthUrl(req, res) {
   const client = await drive.getOAuth2Client();
-  res.json({ url: drive.getAuthUrl(client, auth.startOAuth(res, 'drive')) });
+  res.json({ url: drive.getAuthUrl(client, auth.startOAuth(res)) });
 }
 
 function messagePage(text) {
-  const safe = String(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-  return `<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Mojioko-Gensai</title><link rel="stylesheet" href="/style.css"></head><body><main><div class="card login-box"><p>${safe}</p><p><a class="btn" href="/">戻る</a></p></div></main></body></html>`;
+  return `<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Mojioko-Gensai</title><link rel="stylesheet" href="/style.css"></head><body><main><div class="card login-box"><p>${text}</p><p><a class="btn" href="/">戻る</a></p></div></main></body></html>`;
 }
 
 async function handleOauth2Callback(req, res, url) {
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
-  // Googleから戻る先は、ログインとDrive連携で共用。このブラウザで始めた手続き以外は受け付けない
-  const purpose = auth.finishOAuth(req, res, url.searchParams.get('state'));
+  // このブラウザで始めた手続きで、いまログイン中のときだけ、連携先を書き換える
+  const mine = auth.finishOAuth(req, res, url.searchParams.get('state'));
   const code = url.searchParams.get('code');
-  if (!purpose || !code) return res.status(400).send(messagePage('手続きを完了できませんでした。もう一度お試しください。'));
-  if (purpose === 'login') {
-    let who;
-    try { who = await drive.verifyLoginCode(code); } catch (e) {
-      console.error('login failed:', e.message);
-      return res.status(400).send(messagePage('ログインを確認できませんでした。もう一度お試しください。'));
-    }
-    if (!who.verified || !auth.isAllowed(who.email, who.hd)) {
-      return res.status(403).send(messagePage(`${who.email || 'このアカウント'} は許可されていません。許可されたGoogleアカウントでログインしてください。`));
-    }
-    auth.setSession(res, who);
-    res.setHeader('Location', '/');
-    return res.status(302).end();
-  }
-  // Drive連携のつなぎ替えは、ログイン中の人だけ
-  if (purpose !== 'drive' || !auth.currentUser(req)) return res.status(401).send(messagePage('先にログインしてください。'));
+  if (!auth.currentSession(req)) return res.status(401).send(messagePage('先にログインしてください。'));
+  if (!mine || !code) return res.status(400).send(messagePage('連携を完了できませんでした。もう一度お試しください。'));
   await drive.exchangeCodeForTokens(code);
   res.status(200).send('<html><body>Google Driveと連携しました。このタブは閉じて構いません。<script>window.close();</script></body></html>');
 }
@@ -315,7 +300,7 @@ const HANDLERS = {
   'job-token': handleJobToken,
 };
 
-// ログインなしで受け付けるのはこの2つだけ(oauth2callbackはstate、job-tokenは合言葉で、それぞれの中で確かめる)
+// ログインなしで受け付けるのはこの2つだけ(oauth2callbackはログインとstateを、job-tokenは合言葉を、それぞれの中で確かめる)
 const WITHOUT_LOGIN = new Set(['oauth2callback', 'job-token']);
 
 module.exports = async function handler(req, res) {
