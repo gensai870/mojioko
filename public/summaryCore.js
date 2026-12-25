@@ -110,6 +110,15 @@
   function unverifiedNumbers(summary, sourceText, info) {
     const known = numbersIn(`${sourceText}\n${info || ''}`);
     const out = [];
+    // 「10日」としか語られていないのに「1月10日」と書くような、月や年の補いを見つける
+    const src = `${sourceText}\n${info || ''}`.normalize('NFKC').replace(/\s/g, '');
+    const digits = src.replace(/[〇零一二三四五六七八九十]+(?=[月日年])/g, (k) => kanjiToNumber(k));
+    for (const m of String(summary).normalize('NFKC').matchAll(/(?:(\d{4})年\s*)?(\d{1,2})月(?:\s*(\d{1,2})日)?/g)) {
+      const [, y, mo, d] = m;
+      const dayOk = !d || new RegExp(`(?<!\\d)0?${Number(mo)}月の?0?${Number(d)}日`).test(digits);
+      const yearOk = !y || digits.includes(`${y}年${Number(mo)}月`) || (digits.split(`${y}年`).length > (String(info || '').includes(`${y}年`) ? 2 : 1));
+      if ((!dayOk || !yearOk) && !out.includes(m[0])) out.push(m[0]);
+    }
     for (const line of String(summary).split('\n')) {
       const body = line.normalize('NFKC').replace(/(\d),(?=\d{3})/g, '$1').replace(/^\s*(?:#+\s*)?(?:[-*]\s+)?(?:\d+[.)]\s+)?/, '').replace(/(^|[\s:：。])\d+[.)]\s+/g, '$1').replace(/話者\d+/g, '');
       for (const m of body.matchAll(/(\d+(?:\.\d+)?)(万|千|百)?(\d+)?([^\d\s、。,.()|*:~〜\-]{0,3})/g)) {
@@ -117,7 +126,7 @@
         const whole = m[2] ? String(Number(m[1]) * { 万: 10000, 千: 1000, 百: 100 }[m[2]] + Number(m[3] || 0)) : null;
         if ((whole && known.has(whole)) || parts.every((n) => known.has(n))) continue;
         const label = m[0].trim();
-        if (!out.includes(label)) out.push(label);
+        if (!out.some((x) => x.includes(label))) out.push(label);
       }
     }
     return out;
