@@ -4,7 +4,7 @@
 #   消す:   curl -fsSL https://mojioko.vercel.app/mac/install.sh | bash -s -- --uninstall
 set -euo pipefail
 
-SHA256="__SHA256__"
+SHA256="161e342af769f5034df6e218b5fb279f4e4ddbe4e3bf6223ef8ca0ff63918b47"
 BASE_URL="${MOJIOKO_BASE_URL:-https://mojioko.vercel.app/mac}"
 LABEL="app.mojioko.mac"
 DIR="$HOME/Library/Application Support/mojioko-mac"
