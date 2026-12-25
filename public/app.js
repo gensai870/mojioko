@@ -892,6 +892,7 @@ async function refreshDriveStatus() {
   try {
     const res = await fetch('/api/drive/status');
     const data = await res.json();
+    if (data.error) throw new Error(data.error.message); // ログイン切れなど。連携ボタンは無効にしない
     if (!data.configured) {
       $('#driveStatusText').textContent = 'サーバー側でGoogle連携が未設定です(管理者に確認してください)';
       $('#driveConnectBtn').disabled = true;

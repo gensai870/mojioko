@@ -4,6 +4,7 @@
 // フロントエンドのfetch先やGoogle Cloud ConsoleのリダイレクトURI登録はそのまま使える。
 const crypto = require('crypto');
 const drive = require('../../lib/googleDrive');
+const auth = require('../../lib/auth');
 const { query, ensureSchema } = require('../../lib/db');
 
 async function readJsonBody(req) {
@@ -23,14 +24,22 @@ async function handleStatus(req, res) {
 
 async function handleAuthUrl(req, res) {
   const client = await drive.getOAuth2Client();
-  res.json({ url: drive.getAuthUrl(client) });
+  res.json({ url: drive.getAuthUrl(client, auth.startOAuth(res)) });
+}
+
+function messagePage(text) {
+  return `<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Mojioko-Gensai</title><link rel="stylesheet" href="/style.css"></head><body><main><div class="card login-box"><p>${text}</p><p><a class="btn" href="/">戻る</a></p></div></main></body></html>`;
 }
 
 async function handleOauth2Callback(req, res, url) {
-  const code = url.searchParams.get('code');
-  if (!code) return res.status(400).send('認証コードがありません');
-  await drive.exchangeCodeForTokens(code);
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  // このブラウザで始めた手続きで、いまログイン中のときだけ、連携先を書き換える
+  const mine = auth.finishOAuth(req, res, url.searchParams.get('state'));
+  const code = url.searchParams.get('code');
+  if (!auth.currentSession(req)) return res.status(401).send(messagePage('先にログインしてください。'));
+  if (!mine || !code) return res.status(400).send(messagePage('連携を完了できませんでした。もう一度お試しください。'));
+  await drive.exchangeCodeForTokens(code);
   res.status(200).send('<html><body>Google Driveと連携しました。このタブは閉じて構いません。<script>window.close();</script></body></html>');
 }
 
@@ -291,9 +300,13 @@ const HANDLERS = {
   'job-token': handleJobToken,
 };
 
+// ログインなしで受け付けるのはこの2つだけ(oauth2callbackはログインとstateを、job-tokenは合言葉を、それぞれの中で確かめる)
+const WITHOUT_LOGIN = new Set(['oauth2callback', 'job-token']);
+
 module.exports = async function handler(req, res) {
   const url = new URL(req.url, 'http://x');
   const action = url.pathname.split('/').pop();
+  if (!WITHOUT_LOGIN.has(action) && !auth.requireLogin(req, res)) return;
   const fn = HANDLERS[action];
   if (!fn) return res.status(404).json({ error: { message: `不明なアクション: ${action}` } });
   try {

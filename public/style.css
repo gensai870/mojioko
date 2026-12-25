@@ -390,6 +390,22 @@ textarea { resize: vertical; min-height: 200px; font-family: monospace; }
 .groq-keys input[type="radio"] { width: 18px; height: 18px; margin: 0; padding: 0; accent-color: var(--accent, #3b82f6); cursor: pointer; }
 .groq-keys input[type="password"] { width: 100%; min-width: 0; }
 
+/* ログイン */
+.login-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: var(--bg);
+}
+.login-box { width: 100%; max-width: 420px; margin: 0 auto; }
+.login-box label { display: block; margin-bottom: 8px; font-size: 13px; color: var(--text-dim); }
+.login-message { min-height: 1.4em; margin: 8px 0; color: var(--danger); }
+.login-btn { display: block; width: 100%; }
+
 /* 要約の型 */
 .summary-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 10px; }
 .summary-row select { width: auto; max-width: 100%; }

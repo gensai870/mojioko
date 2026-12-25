@@ -1,12 +1,15 @@
 // Groq Whisper プロキシ(ステートレス、1セグメント分のみ)。
 // ブラウザ側で音声を分割し、1セグメントずつここへ送る(Vercelの実行時間制限に収めるため)。
 // APIキーはサーバーに保存せず、毎回ブラウザから x-groq-key ヘッダーで受け取ってGroqへ転送する。
+const { requireLogin } = require('../lib/auth');
+
 module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-groq-key');
 
   if (req.method === 'OPTIONS') return res.status(200).end();
+  if (!requireLogin(req, res)) return;
   if (req.method !== 'POST') return res.status(405).json({ error: { message: 'METHOD_NOT_ALLOWED' } });
 
   const apiKey = req.headers['x-groq-key'];

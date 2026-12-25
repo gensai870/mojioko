@@ -16,6 +16,7 @@ module.exports = async function handler(req, res) {
     await query('SELECT 1');
     res.json({ ok: true, checkedAt: new Date().toISOString() });
   } catch (e) {
-    res.status(500).json({ error: { message: e.message } });
+    console.error('keepalive failed:', e.message);
+    res.status(500).json({ error: { message: 'DB_ERROR' } }); // ログインなしで開ける口なので、詳しい内容は返さない
   }
 };
