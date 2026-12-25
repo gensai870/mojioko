@@ -79,6 +79,12 @@ jobs:
           curl -fs -H "Origin: https://mojioko.vercel.app" http://127.0.0.1:47821/health; echo
           curl -fsS -X POST -H "Origin: https://mojioko.vercel.app" -H "X-Mojioko-Mac: 1" --data-binary @audio/a.m4a "http://127.0.0.1:47821/transcribe?lang=ja&ext=m4a"
           bash -s -- --uninstall < out/install.sh
+          if [ -f public/mac/mojioko-mac.tar.gz ]; then   # 実際に配るファイルでも確かめる
+            MOJIOKO_BASE_URL="file://$PWD/public/mac" bash < public/mac/install.sh
+            curl -fsS -X POST -H "Origin: https://mojioko.vercel.app" -H "X-Mojioko-Mac: 1" --data-binary @audio/a.m4a "http://127.0.0.1:47821/transcribe?lang=ja&ext=m4a" | tee "$RUNNER_TEMP/ship.txt"
+            grep -q 避難訓練 "$RUNNER_TEMP/ship.txt"
+            bash -s -- --uninstall < public/mac/install.sh
+          fi
           sleep 1; curl -fs http://127.0.0.1:47821/health && exit 1 || true
           ls ~/Library/LaunchAgents ~/Library/Application\ Support | grep -i mojioko && exit 1 || echo "削除: OK"
       - uses: actions/upload-artifact@v4

@@ -94,15 +94,17 @@ func analyze<S: AsyncSequence & Sendable>(
     // 初回だけ、言語モデルをmacOSがAppleからダウンロードする(音声は送られない)
     if let request = try await AssetInventory.assetInstallationRequest(supporting: [module]) {
         let progress = request.progress
-        try emit(.modelDownload(0))
+        // 入っているときも一瞬ここを通るので、1秒以上かかるときだけ知らせる
         let reporter = Task {
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(1))
-                try? emit(.modelDownload(progress.fractionCompleted))
+            while true {
+                try await Task.sleep(for: .seconds(1))
+                try emit(.modelDownload(progress.fractionCompleted))
             }
         }
         defer { reporter.cancel() }
         try await request.downloadAndInstall()
+        reporter.cancel()
+        _ = await reporter.result
     }
 
     let duration = Double(file.length) / file.processingFormat.sampleRate
@@ -380,7 +382,7 @@ final class Server: Sendable {
             cleanup()
             return fail("415 Unsupported Media Type", "この形式はそのままでは読めません")
         }
-        nonisolated(unsafe) let audio = file
+        let audio = file
 
         do {
             let head = ["HTTP/1.1 200 OK", "Connection: close", "Cache-Control: no-store", "Content-Type: application/x-ndjson; charset=utf-8",
@@ -447,7 +449,7 @@ final class Server: Sendable {
         do {
             if let fileArg {
                 // 動作確認用: ファイルを直接文字起こしして表示する
-                nonisolated(unsafe) let audio = try openAudio(URL(fileURLWithPath: fileArg))
+                let audio = try openAudio(URL(fileURLWithPath: fileArg))
                 try await transcribe(audio, language: lang) { event in
                     switch event {
                     case .modelDownload(let p): print("model \(Int(p * 100))%")
