@@ -42,9 +42,26 @@
       <select id="optEngine" aria-label="エンジン">
         <option value="grok">Grok(xAI・話者分離あり・有料)</option>
         <option value="groq">Groq(Whisper・無料枠あり)</option>
+        <option value="mac">Mac内だけで処理(macOS標準・無料・音声を外に送らない)</option>
       </select>
     </div>
     <p id="engineNote" class="help-text engine-note"></p>
+    <div id="macPanel" style="display:none">
+      <p class="help-text" id="macStatus">補助アプリ: 未確認</p>
+      <div class="btn-row"><button type="button" class="btn btn-sm" id="macCheckBtn">接続を確認</button></div>
+      <div id="macInstall" style="margin-top:10px">
+        <p class="help-text">はじめて使うときだけ、Macの「ターミナル」に次の1行を貼り付けて実行してください。macOS 26以降・Appleシリコン(M1以降)のMacと、ChromeかEdgeが必要です(Safariからは使えません)。</p>
+        <div class="key-row">
+          <input type="text" id="macInstallCmd" readonly aria-label="インストール用のコマンド" value="curl -fsSL https://mojioko.vercel.app/mac/install.sh | bash">
+          <button type="button" class="btn btn-sm" id="macCopyBtn">コピー</button>
+        </div>
+        <p class="help-text" style="margin-top:6px">「接続を確認」を押したとき、ブラウザに「このデバイス上のアプリ」などへのアクセスの確認が出たら、許可してください。</p>
+      </div>
+      <label class="checkbox-row">
+        <input type="checkbox" id="macSendTextCheckbox">
+        タイトル・要約・履歴・Drive保存も使う(文字起こしの文章はクラウドに送ります。音声は送りません)
+      </label>
+    </div>
     <label class="help-text" for="grokKeyInput" style="display:block;margin-top:10px">Grok APIキー(<a href="https://console.x.ai" target="_blank" rel="noopener">console.x.ai</a>)</label>
     <div class="key-row">
       <input type="password" id="grokKeyInput" placeholder="grok_... または xai-..." autocomplete="off">
@@ -186,6 +203,7 @@
 
 <script src="keyterms.js"></script>
 <script src="audioSplit.js"></script>
+<script src="macLocal.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -72,6 +72,7 @@ const GROK_MAX_FILE_BYTES = 500 * 1024 * 1024; // xAI側の上限
 const ENGINE_NOTES = {
   groq: '無料枠は1時間あたり音声120分まで。話者は区別されません。長い録音は2分ごとに分割して処理します。',
   grok: '話者ごとに「話者1:」「話者2:」と表示します。録音は分割せずに1回で送ります(最大500MB)。利用料金はxAIの前払いクレジットから引かれます。',
+  mac: 'macOS標準の音声認識を使い、音声をこのMacの外に出さずに文字起こしします。利用枠も料金もありません。話者は区別されません。言語の自動判定はなく、「自動判定」のときは日本語として処理します。',
 };
 $('#grokKeyInput').value = localStorage.getItem(GROK_KEY_STORAGE) || '';
 $('#grokKeyInput').addEventListener('change', () => {
@@ -96,13 +97,52 @@ $('#groqKeyToggleBtn').addEventListener('click', () => {
 });
 // Grokのクレジット切れ・キー無効のとき、Groqキーがあれば自動でGroqに切り替える(以降の処理もGroq。選択を変えるか再読み込みで解除)
 let engineOverride = null;
-function currentEngine() { return engineOverride || ($('#optEngine').value === 'groq' ? 'groq' : 'grok'); }
+function currentEngine() {
+  const v = $('#optEngine').value;
+  if (v === 'mac') return 'mac'; // Mac内だけのモードは、ほかのエンジンに自動で切り替えない
+  return engineOverride || (v === 'groq' ? 'groq' : 'grok');
+}
+// タイトル・要約などの文章づくりに使うエンジン(Macモードのときは、キーが入っているほう。両方あればGroq)
+function chatEngine() {
+  const e = currentEngine();
+  if (e !== 'mac') return e;
+  return hasGroqKey() || !localStorage.getItem(GROK_KEY_STORAGE) ? 'groq' : 'grok';
+}
+// Macモードで、文章もクラウドに送らない設定か
+function isMacLocalOnly() { return currentEngine() === 'mac' && !$('#macSendTextCheckbox').checked; }
 function updateGrokDot() {
   const hasKey = !!localStorage.getItem(GROK_KEY_STORAGE);
   $('#dot-grok').classList.toggle('on', hasKey);
   $('#dot-grok').classList.toggle('off', !hasKey);
 }
-function refreshEngineNote() { $('#engineNote').textContent = ENGINE_NOTES[currentEngine()]; }
+function refreshEngineNote() {
+  $('#engineNote').textContent = ENGINE_NOTES[currentEngine()];
+  $('#macPanel').style.display = currentEngine() === 'mac' ? 'block' : 'none';
+  $('#autoSaveDriveCheckbox').disabled = isMacLocalOnly();
+}
+async function checkMacHelper() {
+  $('#macStatus').textContent = '補助アプリ: 確認しています…(ブラウザの確認が出たら許可してください)';
+  try {
+    const h = await macHelperHealth();
+    $('#macStatus').textContent = h.available
+      ? `補助アプリ: 接続できました(v${h.version})`
+      : '補助アプリ: 接続できましたが、このMacではmacOSの新しい音声認識が使えません';
+    $('#macInstall').style.display = 'none';
+  } catch (_) {
+    $('#macStatus').textContent = '補助アプリ: 接続できません。まだ入れていないか、ブラウザがアクセスを許可していません';
+    $('#macInstall').style.display = 'block';
+  }
+}
+$('#macCheckBtn').addEventListener('click', checkMacHelper);
+$('#macCopyBtn').addEventListener('click', () => {
+  navigator.clipboard.writeText($('#macInstallCmd').value);
+  toast('コピーしました');
+});
+$('#macSendTextCheckbox').checked = localStorage.getItem(MAC_SEND_TEXT_STORAGE) === 'true';
+$('#macSendTextCheckbox').addEventListener('change', () => {
+  localStorage.setItem(MAC_SEND_TEXT_STORAGE, $('#macSendTextCheckbox').checked);
+  refreshEngineNote();
+});
 {
   // Grokのクレジットが切れている間は、Groqを既定にする(一度だけ、保存済みの「Grok」をGroqに切り替える)。Grokに戻すときは選択を変えるだけでよい
   if (!localStorage.getItem('mojioko:engineDefaultGroq')) {
@@ -110,7 +150,7 @@ function refreshEngineNote() { $('#engineNote').textContent = ENGINE_NOTES[curre
     localStorage.setItem(ENGINE_STORAGE, 'groq');
   }
   const saved = localStorage.getItem(ENGINE_STORAGE);
-  $('#optEngine').value = saved === 'grok' ? 'grok' : 'groq';
+  $('#optEngine').value = ['grok', 'mac'].includes(saved) ? saved : 'groq';
 }
 $('#optEngine').addEventListener('change', () => {
   engineOverride = null;
@@ -216,7 +256,7 @@ function sanitizeTitle(raw) {
     .slice(0, TITLE_MAX_CHARS);
 }
 async function generateTitle(segments) {
-  const useGroq = currentEngine() === 'groq';
+  const useGroq = chatEngine() === 'groq';
   const grokKey = localStorage.getItem(GROK_KEY_STORAGE);
   if (!useGroq && !grokKey) return '';
   if (useGroq && !hasGroqKey()) return '';
@@ -543,6 +583,8 @@ async function runTranscription() {
 
   if (!currentFile && !url) { toast('ファイルまたはURLを指定してください'); return false; }
   let engine = currentEngine();
+  const localOnly = isMacLocalOnly(); // 処理の途中で設定を変えても、始めたときの設定で最後まで進める
+  if (engine === 'mac' && !currentFile) { toast('Mac内だけで処理するときは、URLではなくファイルを選んでください'); return false; }
   if (engine === 'groq' && !hasGroqKey()) { toast('Groq APIキーを入力してください'); return false; }
   if (engine === 'grok' && !localStorage.getItem(GROK_KEY_STORAGE) && !hasGroqKey()) { toast('Grok APIキーを入力してください'); return false; }
   if (engine === 'grok' && !localStorage.getItem(GROK_KEY_STORAGE)) { engineOverride = 'groq'; engine = 'groq'; }
@@ -573,6 +615,20 @@ async function runTranscription() {
   try {
     let allSegments = [];
 
+    if (engine === 'mac') {
+      logLine(`【${escapeHtml(fileName)}】このMacの中だけで処理します(音声は外に送りません)…`);
+      $('#progressText').textContent = '準備中';
+      const started = Date.now();
+      allSegments = await transcribeOnMac({ file: currentFile, language }, {
+        onStatus: (m) => logLine(escapeHtml(m)),
+        onProgress: (p) => {
+          $('#progressFill').style.width = `${Math.round(p * 100)}%`;
+          $('#progressText').textContent = `${Math.round(p * 100)}%`;
+        },
+      });
+      logLine(`Macでの文字起こしが完了しました(${Math.round((Date.now() - started) / 1000)}秒)`);
+      updateProgress(1, 1);
+    }
     if (engine === 'grok') {
       try {
       // Grok: 分割せず録音全体を1回で送る(話者番号が録音全体で一貫する)
@@ -596,8 +652,8 @@ async function runTranscription() {
         logLine(`${escapeHtml(e.message)} → Groqに自動で切り替えて続けます`, true);
       }
     }
-    if (engine === 'grok') {
-      // Grokで完了済み
+    if (engine === 'grok' || engine === 'mac') {
+      // 完了済み
     } else if (currentFile && currentFile.size > 4 * 1024 * 1024) {
       logLine(`【${fileName}】音声を分割しています…`);
       const chunks = await splitAudioFile(currentFile, 120, (done, total) => {
@@ -647,7 +703,7 @@ async function runTranscription() {
 
     // タイトルを自動で付ける(失敗しても文字起こし自体は続行する)
     let title = '';
-    try {
+    if (!localOnly) try {
       logLine('タイトルを作成しています…');
       title = await generateTitle(allSegments);
       title = await fetchUniqueTitle(title, fileName, null);
@@ -658,11 +714,19 @@ async function runTranscription() {
 
     const outputText = formatOutput(fileName, allSegments, format, title);
     $('#resultText').value = outputText;
-    lastResult = { fileName, segments: allSegments, format, title, historyId: null, driveTextFileId: null };
+    lastResult = { fileName, segments: allSegments, format, title, historyId: null, driveTextFileId: null, localOnly };
     if (!batchMode) {
       $('#titleInput').value = title;
       $('#titleEditRow').style.display = 'flex';
       $('#resultCard').style.display = 'flex';
+    }
+
+    if (localOnly) {
+      // 文章もどこにも保存しないので、一括処理のときは1件ごとにMacへ保存する
+      if (batchMode) downloadText(outputText, buildOutFileName(fileName, title, format));
+      logLine('完了しました(結果はこのMacの中だけにあります。履歴やDriveには保存していません)');
+      if (!batchMode) toast('文字起こしが完了しました。必要ならダウンロードしてください');
+      return true;
     }
 
     try {
@@ -1188,6 +1252,7 @@ async function watchCloudRun(startedAt) {
 }
 // クラウド(GitHub Actions)で処理する。ブラウザを閉じても、スマホで画面を切り替えても止まらない
 $('#driveBgBtn').addEventListener('click', async () => {
+  if (currentEngine() === 'mac') { toast('バックグラウンド処理は音声をクラウドに送ります。使うときは①でエンジンをGroqかGrokに変えてください'); return; }
   const ids = [...document.querySelectorAll('.drive-batch-check:checked')].map((cb) => cb.dataset.id);
   if (!ids.length) return;
   const btn = $('#driveBgBtn');
@@ -1267,6 +1332,7 @@ $('#driveSelectClearBtn').addEventListener('click', () => {
   updateDriveBatchBar();
 });
 $('#driveBatchBtn').addEventListener('click', () => {
+  if (currentEngine() === 'mac') { toast('Mac内だけのモードでは、Driveの録音をMacにダウンロードしてから②でまとめて選んでください'); return; }
   const ids = [...document.querySelectorAll('.drive-batch-check:checked')].map((cb) => cb.dataset.id); // 画面の並び順
   const items = ids
     .map((id) => currentDriveFiles.find((f) => f.id === id))
@@ -1323,6 +1389,8 @@ $('#driveListBtn').addEventListener('click', async () => {
 });
 
 async function fetchDriveFileAsFile(fileId, fileName, mimeType) {
+  // /api/drive/download は音声がVercelを通るため、Mac内だけのモードでは使わない
+  if (currentEngine() === 'mac') throw new Error('Mac内だけのモードでは、Driveの録音をMacにダウンロードしてから②で選んでください');
   const res = await fetch(`/api/drive/download?fileId=${encodeURIComponent(fileId)}`);
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
@@ -1333,6 +1401,12 @@ async function fetchDriveFileAsFile(fileId, fileName, mimeType) {
 }
 
 async function loadDriveFileAsAudio(fileId, fileName, mimeType) {
+  if (currentEngine() === 'mac') {
+    // Googleから直接、このMacに落とす(mojiokoのサーバーは通らない)
+    window.open(`https://drive.google.com/uc?export=download&id=${encodeURIComponent(fileId)}`, '_blank', 'noopener');
+    toast('Googleから直接ダウンロードします。保存できたら、そのファイルを②で選んでください');
+    return;
+  }
   try {
     toast(`「${fileName}」をDriveから取得中…`);
     const file = await fetchDriveFileAsFile(fileId, fileName, mimeType);
@@ -1427,7 +1501,7 @@ function splitIntoChunks(text, chunkChars = 3500) {
 
 async function postChatWithRetry(promptType, content, maxTokens) {
   // 選択中のエンジン(Grok/Groq)のキーで要約・タイトル等を作成する
-  const useGroq = currentEngine() === 'groq';
+  const useGroq = chatEngine() === 'groq';
   if (!(useGroq ? hasGroqKey() : localStorage.getItem(GROK_KEY_STORAGE))) throw new Error(`${useGroq ? 'Groq' : 'Grok'} APIキーを入力してください`);
   let networkRetries = 0;
   for (let attempt = 0; attempt <= 6; attempt++) {
@@ -1483,7 +1557,7 @@ async function summarizeHistory(historyId, fileName, driveFileId) {
     // Groqのチャットモデルは1分あたりのトークン数(TPM)に上限があり、長い文字起こしをそのまま
     // 1回で送ると「Request too large」で失敗する(429と違い待っても解決しない)。
     // ローカル版と同様、長い場合はチャンクに分けて部分要約→それらをまとめて最終要約する。
-    const chunks = currentEngine() === 'grok' ? [row.full_text] : splitIntoChunks(row.full_text);
+    const chunks = chatEngine() === 'grok' ? [row.full_text] : splitIntoChunks(row.full_text);
     let summary;
     if (chunks.length === 1) {
       summary = await postChatWithRetry('summarize', chunks[0]);
@@ -1604,7 +1678,8 @@ $('#titleSaveBtn').addEventListener('click', async () => {
   const btn = $('#titleSaveBtn');
   btn.disabled = true;
   try {
-    const newTitle = await fetchUniqueTitle(typedTitle, lastResult.fileName, lastResult.historyId);
+    // Mac内だけの結果は、タイトルやファイル名もサーバーに問い合わせない
+    const newTitle = lastResult.localOnly ? typedTitle : await fetchUniqueTitle(typedTitle, lastResult.fileName, lastResult.historyId);
     const text = formatOutput(lastResult.fileName, lastResult.segments, lastResult.format, newTitle);
     if (!showingSummary) $('#resultText').value = text;
     $('#titleInput').value = newTitle;
@@ -1651,11 +1726,13 @@ $('#copyResultBtn').addEventListener('click', () => {
   navigator.clipboard.writeText($('#resultText').value);
   toast('コピーしました');
 });
-$('#downloadResultBtn').addEventListener('click', () => {
-  const blob = new Blob([$('#resultText').value], { type: 'text/plain' });
+function downloadText(text, name) {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = 'transcript.txt';
+  a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+  a.download = name;
   a.click();
-  URL.revokeObjectURL(a.href);
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+$('#downloadResultBtn').addEventListener('click', () => {
+  downloadText($('#resultText').value, 'transcript.txt');
 });
