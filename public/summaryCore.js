@@ -16,12 +16,12 @@
   // Groq(openai/gpt-oss-120b)は1分8,000トークンまでで、入力と出力上限の合計がこれを超えると送れない。
   // 日本語の文字起こしは1文字あたり約0.8トークン(実測0.73〜0.79)。
   const GROQ_CHUNK_CHARS = 5500; // 抜き出し1回に渡す文字数
-  const GROQ_NOTES_CHARS = 4400; // まとめに渡す要点の合計文字数
+  const GROQ_NOTES_CHARS = 5200; // まとめに渡す要点の合計文字数
   const CHUNK_TOKENS = 1900;
   const FINAL_TOKENS = 3000;
   const REASONING_FINAL_TOKENS = 5000; // 「じっくり整理」は、考える分も出力の上限に数えられるので多めに取る
   const GROQ_REQUEST_TOKENS = 7800;
-  const PROMPT_TOKENS = 1200; // 指示文の分(実測の最大は約1,150)
+  const PROMPT_TOKENS = 1450; // 指示文の分(実測の最大は約1,270)と、本文の後に付ける確認の分
   const GROK_FINAL_TOKENS = 5000;
   const CACHE_VERSION = 1;
   const MAX_CHARS = 400000;
