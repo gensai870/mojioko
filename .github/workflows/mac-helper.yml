@@ -49,6 +49,7 @@ jobs:
           command -v ffmpeg >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install -q ffmpeg >/dev/null 2>&1
           ffmpeg -loglevel error -y -i audio/a.wav audio/a.mp3
           ffmpeg -loglevel error -y -i audio/a.wav -c:a libopus audio/a.ogg
+          ffmpeg -loglevel error -y -i audio/a.wav -c:a libopus audio/a.webm   # macOSがそのまま読めない形式(ブラウザでの変換の確認用)
           ls -l audio
       - name: Transcribe each format
         run: |

@@ -41,7 +41,7 @@ try {
   await page.click('#macCheckBtn');
   await page.waitForFunction(() => /接続できました/.test(document.querySelector('#macStatus').textContent), null, { timeout: 30000 });
   console.log(await page.textContent('#macStatus'));
-  for (const ext of ['wav', 'm4a', 'mp3', 'ogg']) {
+  for (const ext of ['wav', 'm4a', 'mp3', 'ogg', 'webm']) {
     sent.length = 0;
     await page.setInputFiles('#fileInput', path.join(repo, `audio/a.${ext}`));
     await page.click('#startBtn');
@@ -49,6 +49,7 @@ try {
     console.log(`== ${ext}\n` + (await page.innerText('#terminal')));
     console.log(await page.inputValue('#resultText'));
     if (/エラー:/.test(await page.textContent('#terminal'))) failed = true;
+    if (!/避難訓練/.test(await page.inputValue('#resultText'))) { console.log('認識結果が違う'); failed = true; }
     const outside = sent.filter((r) => !r.url.startsWith('http://127.0.0.1:47821/') && !r.url.startsWith('blob:') && r.method !== 'GET');
     assert.deepEqual(outside, [], 'Mac以外への送信がない');
     assert.ok(sent.every((r) => r.url.startsWith('http://127.0.0.1:47821/') || r.url.endsWith('/api/drive/status') || r.url.startsWith('blob:')), JSON.stringify(sent.map((r) => r.url)));
