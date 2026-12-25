@@ -43,5 +43,14 @@ globalThis.fetch = async (url, opt) => {
     }
     if (store) await drive.uploadTextFile(folder, `${process.env.RUN_TAG}_${label}_notes.txt`, store.notes.join('\n\n=====\n\n'));
   }
+  // このスクリプトが作ったファイルだけを片付ける(途中の版はゴミ箱へ、残すものは読める名前へ)
+  const label = { r5_meeting_meeting: '12-10会議_新(会議メモ)', r5_meeting_deep: '12-10会議_新(じっくり整理)', r5_failed_standard: '12-03訪問_新(標準)', r6_lecture_auto: '12-18研修_新(内容に合わせる)' };
+  const made = await g.files.list({ q: `'${folder}' in parents and trashed = false`, fields: 'files(id,name)', pageSize: 100, supportsAllDrives: true, includeItemsFromAllDrives: true });
+  for (const f of made.data.files) {
+    if (!/^r[1-6](-\w+)?_(meeting|lecture|failed)_\w+\.txt$/.test(f.name)) continue;
+    const to = label[f.name.replace(/\.txt$/, '')];
+    await g.files.update({ fileId: f.id, supportsAllDrives: true, requestBody: to ? { name: `${to}.txt` } : { trashed: true } });
+    console.log(f.name, to ? 'renamed' : 'trashed');
+  }
   process.exit(0);
 })().catch((e) => { console.error(e.message.slice(0, 200)); process.exit(1); });
