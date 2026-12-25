@@ -297,8 +297,9 @@ function buildOutFileName(fileName, title, format) {
   const base = date && title ? `${date}_${title}` : safeFileBaseName(fileName);
   return `${base}.${extFromFormat(format)}`;
 }
-function buildSummaryFileName(fileName, title) {
-  return buildOutFileName(fileName, title, 'plain').replace(/\.txt$/, '_要約.txt');
+function buildSummaryFileName(fileName, title, template) {
+  const suffix = !template || template === 'standard' ? '_要約' : `_要約(${SummaryCore.templateLabel(template).replace(/\(.*\)/, '')})`;
+  return buildOutFileName(fileName, title, 'plain').replace(/\.txt$/, `${suffix}.txt`);
 }
 // サイトの一覧に出す表示名(Driveの実ファイル名は変えない)
 function driveDisplayName(f) {
@@ -575,7 +576,6 @@ setInterval(() => { refreshUsageUI(); refreshDriveStatus(); }, 20000);
 // ==================== 文字起こし本体 ====================
 let batchMode = false; // 一括処理中は、結果ポップアップ・ログ消去・一覧更新を抑える
 let lastResult = null; // 直近の文字起こし結果(タイトル編集用)
-let showingSummary = false;
 async function runTranscription() {
   const format = $('#optFormat').value;
   const language = $('#optLanguage').value;
@@ -596,9 +596,7 @@ async function runTranscription() {
     $('#resultCard').style.display = 'none';
   }
   lastResult = null;
-  showingSummary = false;
-  $('#toggleSummaryBtn').style.display = 'none';
-  $('#toggleSummaryBtn').textContent = '要約を見る';
+  if (!batchMode) setResultContext(null);
   $('#progressWrap').style.display = 'block';
   $('#progressFill').style.width = '0%';
 
@@ -777,26 +775,23 @@ async function runTranscription() {
       if (historyData.id && plainText.length >= 300) {
         try {
           logLine('要約を作成しています…');
-          const summary = ((await postChatWithRetry('summarize', plainText.slice(0, 400000))) || '').trim();
+          const template = defaultSummaryTemplate();
+          const summary = await createSummary(plainText, { fileName, template, historyId: historyData.id, status: (m) => logLine(escapeHtml(m)) });
           if (summary) {
-            await fetch(`/api/history/${encodeURIComponent(historyData.id)}`, {
-              method: 'PATCH',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ summary }),
-            });
-            if (lastResult) lastResult.summary = summary;
+            await patchHistory(historyData.id, { summary, summary_template: template });
+            if (lastResult) Object.assign(lastResult, { summary, summaryTemplate: template });
             if (autoSaveCheckbox && autoSaveCheckbox.checked) {
               const sumRes = await fetch('/api/drive/upload-text', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ fileName: buildSummaryFileName(fileName, title), content: summary, target: 'summary', historyId: historyData.id }),
+                body: JSON.stringify({ fileName: buildSummaryFileName(fileName, title, template), content: summary, target: 'summary', historyId: historyData.id }),
               });
               const sumData = await sumRes.json();
               if (sumData.error) throw new Error(sumData.error.message);
               if (lastResult) lastResult.driveSummaryFileId = sumData.file?.id || null;
             }
             logLine('要約が完了しました');
-            if (!batchMode && lastResult) $('#toggleSummaryBtn').style.display = 'inline-block';
+            if (!batchMode && lastResult) setResultContext(contextFromHistory(await fetchHistory(historyData.id), currentDriveFileId));
           }
         } catch (e) {
           logLine(`要約に失敗しました(文字起こしは保存済み): ${escapeHtml(e.message)}`, true);
@@ -1422,7 +1417,7 @@ async function loadDriveFileText(fileId, fileName) {
     const res = await fetch(`/api/drive/text?fileId=${encodeURIComponent(fileId)}`);
     const data = await res.json();
     if (data.error) throw new Error(data.error.message);
-    $('#resultText').value = data.content;
+    setResultContext({ historyId: null, fileName, text: data.content, summaries: [] });
     $('#resultCard').style.display = 'flex';
     toast(`「${fileName}」を読み込みました`);
   } catch (e) {
@@ -1440,7 +1435,7 @@ async function fetchHistory(historyId) {
 async function viewHistoryText(historyId, fileName) {
   try {
     const row = await fetchHistory(historyId);
-    $('#resultText').value = row.full_text;
+    setResultContext(contextFromHistory(row));
     $('#resultCard').style.display = 'flex';
   } catch (e) {
     toast(e.message);
@@ -1451,7 +1446,7 @@ async function viewHistorySummary(historyId) {
   try {
     const row = await fetchHistory(historyId);
     if (!row.summary) throw new Error('要約がまだありません');
-    $('#resultText').value = row.summary;
+    setResultContext(contextFromHistory(row), 'summary');
     $('#resultCard').style.display = 'flex';
   } catch (e) {
     toast(e.message);
@@ -1473,45 +1468,21 @@ async function downloadHistoryText(historyId, fileName) {
   }
 }
 
-// 日本語のトークン密度を考慮し、既定は小さめのチャンクサイズで分割(ローカル版と同じ考え方)。
-// 段落(改行区切り)単位が基本だが、改行の無い/極端に長い段落も強制的に分割する
-function splitIntoChunks(text, chunkChars = 3500) {
-  const paragraphs = text.split(/\n+/);
-  const chunks = [];
-  let current = '';
-  for (let p of paragraphs) {
-    while (p.length > chunkChars) {
-      if (current) {
-        chunks.push(current);
-        current = '';
-      }
-      chunks.push(p.slice(0, chunkChars));
-      p = p.slice(chunkChars);
-    }
-    if ((current + '\n' + p).length > chunkChars && current) {
-      chunks.push(current);
-      current = p;
-    } else {
-      current = current ? current + '\n' + p : p;
-    }
-  }
-  if (current) chunks.push(current);
-  return chunks;
-}
-
-async function postChatWithRetry(promptType, content, maxTokens) {
+// options を渡すと、本文だけでなく { text, finish } を返す(要約用)
+async function postChatWithRetry(promptType, content, maxTokens, options) {
   // 選択中のエンジン(Grok/Groq)のキーで要約・タイトル等を作成する
   const useGroq = chatEngine() === 'groq';
   if (!(useGroq ? hasGroqKey() : localStorage.getItem(GROK_KEY_STORAGE))) throw new Error(`${useGroq ? 'Groq' : 'Grok'} APIキーを入力してください`);
   let networkRetries = 0;
-  for (let attempt = 0; attempt <= 6; attempt++) {
+  const maxRetries = options ? 15 : 6; // 要約は、1分ごとの制限を待ちながら何度も送る
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
     const keyHeader = useGroq ? { 'x-groq-key': currentGroqKey() } : { 'x-grok-key': localStorage.getItem(GROK_KEY_STORAGE) };
     let res;
     try {
       res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...keyHeader },
-        body: JSON.stringify({ promptType, content, maxTokens }),
+        body: JSON.stringify({ promptType, content, maxTokens, ...options }),
       });
     } catch (e) {
       networkRetries++;
@@ -1539,77 +1510,9 @@ async function postChatWithRetry(promptType, content, maxTokens) {
       throw new Error(data.error?.message || `HTTP ${res.status}`);
     }
     const data = await res.json();
-    return data.text;
+    return options ? data : data.text;
   }
   throw new Error('リトライ上限に達しました');
-}
-
-function summarizeStatus(driveFileId, message, isError) {
-  if (driveFileId) setDriveRowStatus(driveFileId, message, isError);
-  else toast(message);
-}
-
-async function summarizeHistory(historyId, fileName, driveFileId) {
-  try {
-    summarizeStatus(driveFileId, `「${fileName}」を要約中…`);
-    const row = await fetchHistory(historyId);
-
-    // Groqのチャットモデルは1分あたりのトークン数(TPM)に上限があり、長い文字起こしをそのまま
-    // 1回で送ると「Request too large」で失敗する(429と違い待っても解決しない)。
-    // ローカル版と同様、長い場合はチャンクに分けて部分要約→それらをまとめて最終要約する。
-    const chunks = chatEngine() === 'grok' ? [row.full_text] : splitIntoChunks(row.full_text);
-    let summary;
-    if (chunks.length === 1) {
-      summary = await postChatWithRetry('summarize', chunks[0]);
-    } else {
-      summarizeStatus(driveFileId, `文章が長いため${chunks.length}分割して要約します`);
-      const partials = [];
-      for (let i = 0; i < chunks.length; i++) {
-        summarizeStatus(driveFileId, `部分要約 ${i + 1}/${chunks.length} を生成中…`);
-        const partial = await postChatWithRetry('summarize-chunk', chunks[i], 1200);
-        partials.push(partial);
-      }
-      // 部分要約の数が多いと、連結しただけで1回のリクエストがTPM上限を超える。
-      // 連結後もチャンクサイズを超える場合は、部分要約をグループ分けしてさらに要約する(階層的にまとめる)。
-      const SEP = '\n\n---\n\n';
-      let level = partials;
-      for (let round = 1; round <= 5 && level.join(SEP).length > 3500; round++) {
-        const groups = [];
-        let current = [];
-        for (const p of level) {
-          if (current.length && current.join(SEP).length + SEP.length + p.length > 3500) {
-            groups.push(current);
-            current = [];
-          }
-          current.push(p);
-        }
-        if (current.length) groups.push(current);
-        if (groups.length >= level.length) break; // これ以上まとまらない場合は無限ループを避ける
-        const next = [];
-        for (let g = 0; g < groups.length; g++) {
-          summarizeStatus(driveFileId, `部分要約を統合中(${round}回目 ${g + 1}/${groups.length})…`);
-          next.push(await postChatWithRetry('summarize-chunk', groups[g].join(SEP), 1200));
-        }
-        level = next;
-      }
-      summarizeStatus(driveFileId, '部分要約をまとめています…');
-      summary = await postChatWithRetry('summarize', level.join(SEP));
-    }
-
-    await fetch(`/api/history/${encodeURIComponent(historyId)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ summary }),
-    });
-    $('#resultText').value = summary;
-    $('#resultCard').style.display = 'flex';
-    summarizeStatus(driveFileId, '要約が完了しました');
-    toast('要約が完了しました');
-    if ($('#driveFileList').children.length) $('#driveListBtn').click();
-  } catch (e) {
-    summarizeStatus(driveFileId, `エラー: ${e.message}`, true);
-    toast(e.message);
-  }
 }
 
 async function handleDriveMoreAction(action, f) {
@@ -1620,7 +1523,7 @@ async function handleDriveMoreAction(action, f) {
       const res = await fetch('/api/drive/upload-text', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fileName: `${f.name}_要約.txt`, content: row.summary, target: 'summary', historyId: f.historyId }),
+        body: JSON.stringify({ fileName: buildSummaryFileName(row.file_name || f.name, row.title, row.summary_template), content: row.summary, target: 'summary', historyId: f.historyId }),
       });
       const data = await res.json();
       if (data.error) throw new Error(data.error.message);
@@ -1635,6 +1538,7 @@ async function handleDriveMoreAction(action, f) {
     if (action === 'article') {
       toast('note記事の企画案を生成中…');
       const text = await postChatWithRetry('article-propose', row.summary);
+      setResultContext(null);
       $('#resultText').value = text;
       $('#resultCard').style.display = 'flex';
       toast('note記事の企画案を生成しました(結果欄を確認してください)');
@@ -1643,6 +1547,7 @@ async function handleDriveMoreAction(action, f) {
     if (action === 'social-x' || action === 'social-instagram') {
       toast(`${action === 'social-x' ? 'X' : 'Instagram'}用投稿を生成中…`);
       const text = await postChatWithRetry(action, row.summary);
+      setResultContext(null);
       $('#resultText').value = text;
       $('#resultCard').style.display = 'flex';
       toast('投稿文を生成しました(結果欄を確認してください)');
@@ -1656,18 +1561,7 @@ async function handleDriveMoreAction(action, f) {
 $('#resultCloseBtn').addEventListener('click', () => {
   $('#resultCard').style.display = 'none';
   $('#titleEditRow').style.display = 'none';
-  $('#toggleSummaryBtn').style.display = 'none';
-  showingSummary = false;
-});
-
-// 結果画面で、文字起こしと要約の表示を切り替える
-$('#toggleSummaryBtn').addEventListener('click', () => {
-  if (!lastResult || !lastResult.summary) return;
-  showingSummary = !showingSummary;
-  $('#resultText').value = showingSummary
-    ? lastResult.summary
-    : formatOutput(lastResult.fileName, lastResult.segments, lastResult.format, lastResult.title);
-  $('#toggleSummaryBtn').textContent = showingSummary ? '文字起こしに戻す' : '要約を見る';
+  setResultContext(null);
 });
 
 // タイトル変更: 結果の本文・履歴・Driveに保存した文字起こしファイル(名前と内容)をまとめて更新する
@@ -1681,7 +1575,8 @@ $('#titleSaveBtn').addEventListener('click', async () => {
     // Mac内だけの結果は、タイトルやファイル名もサーバーに問い合わせない
     const newTitle = lastResult.localOnly ? typedTitle : await fetchUniqueTitle(typedTitle, lastResult.fileName, lastResult.historyId);
     const text = formatOutput(lastResult.fileName, lastResult.segments, lastResult.format, newTitle);
-    if (!showingSummary) $('#resultText').value = text;
+    if (!resultCtx) $('#resultText').value = text;
+    else { resultCtx.text = text; showSelectedResult(); }
     $('#titleInput').value = newTitle;
     const errors = [];
     if (lastResult.historyId) {
@@ -1708,7 +1603,7 @@ $('#titleSaveBtn').addEventListener('click', async () => {
       const r = await fetch('/api/drive/update-text', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fileId: lastResult.driveSummaryFileId, fileName: buildSummaryFileName(lastResult.fileName, newTitle) }),
+        body: JSON.stringify({ fileId: lastResult.driveSummaryFileId, fileName: buildSummaryFileName(lastResult.fileName, newTitle, lastResult.summaryTemplate) }),
       });
       if (!r.ok) errors.push('要約のDrive');
     }

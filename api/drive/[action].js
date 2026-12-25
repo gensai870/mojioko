@@ -79,12 +79,20 @@ async function handleList(req, res, url) {
     [sourceKeys]
   );
   const historyBySourceKey = new Map(historyRes.rows.map((r) => [r.source_key, r]));
+  // 文字起こしのテキストファイルからも、元の履歴をたどれるようにする(要約の表示・作り直しに使う)
+  const textRes = await query(
+    `SELECT DISTINCT ON (drive_text_file_id) drive_text_file_id, id, title, summary, summary_drive_saved, length(full_text) AS text_len
+     FROM history WHERE drive_text_file_id = ANY($1)
+     ORDER BY drive_text_file_id, processed_at DESC`,
+    [files.map((f) => f.id)]
+  );
+  const historyByTextFile = new Map(textRes.rows.map((r) => [r.drive_text_file_id, r]));
 
   const processedRes = await query(`SELECT file_id FROM drive_processed WHERE file_id = ANY($1)`, [files.map((f) => f.id)]);
   const processedSet = new Set(processedRes.rows.map((r) => r.file_id));
 
   const enriched = files.map((f) => {
-    const history = historyBySourceKey.get(`drive:${f.id}`);
+    const history = historyBySourceKey.get(`drive:${f.id}`) || historyByTextFile.get(f.id);
     return {
       ...f,
       processed: processedSet.has(f.id),

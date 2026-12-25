@@ -6,16 +6,19 @@ Object.assign(process.env, { GOOGLE_CLIENT_ID: 'cid', GOOGLE_CLIENT_SECRET: 's'.
 const { server, fake } = require('./test/server.js');
 await new Promise((r) => server.listen(3999, '127.0.0.1', r));
 const O = 'https://mojioko.vercel.app';
+const go = (to) => ({ status: 200, contentType: 'text/html', body: `<script>location.replace(${JSON.stringify(to)})</script>` }); // 横取りした応答では302の続きを横取りできないため
 const ctx = await (await chromium.launch({ channel: 'chrome' })).newContext();
 // 本番と同じアドレスで、手元のサーバーを開く(クッキーは https として扱われる)
 await ctx.route('**/*', async (route) => {
   const r = route.request(); const u = new URL(r.url());
-  if (u.hostname === 'accounts.google.com') return route.fulfill({ status: 302, headers: { location: `${O}/api/drive/oauth2callback?code=c1&state=${u.searchParams.get('state')}` } });
+  if (u.hostname === 'accounts.google.com') return route.fulfill(go(`${O}/api/drive/oauth2callback?code=c1&state=${u.searchParams.get('state')}`));
   if (u.origin !== O) return route.abort();
   const res = await fetch(`http://127.0.0.1:3999${u.pathname}${u.search}`, { method: r.method(), headers: await r.allHeaders(), body: r.postDataBuffer() || undefined, redirect: 'manual' });
   const headers = Object.fromEntries(res.headers); const sc = res.headers.getSetCookie(); if (sc.length) headers['set-cookie'] = sc.join('\n');
+  if (res.status === 302) return route.fulfill({ ...go(new URL(headers.location, O).href), headers: { 'content-type': 'text/html', ...(sc.length ? { 'set-cookie': sc.join('\n') } : {}) } });
   return route.fulfill({ status: res.status, headers, body: Buffer.from(await res.arrayBuffer()) });
 });
+ctx.setDefaultTimeout(8000);
 const page = await ctx.newPage();
 page.on('pageerror', (e) => { console.log('pageerror', e.message); process.exitCode = 1; });
 await page.goto(O + '/');
