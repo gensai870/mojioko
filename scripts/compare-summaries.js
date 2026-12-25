@@ -11,7 +11,7 @@ globalThis.fetch = async (url, opt) => {
   if (String(url).includes('api.groq.com')) {
     const d = await res.clone().json().catch(() => null);
     if (d && d.usage) usage.push({ in: d.usage.prompt_tokens, out: d.usage.completion_tokens, think: d.usage.completion_tokens_details?.reasoning_tokens, finish: d.choices[0].finish_reason, chars: (d.choices[0].message.content || '').length });
-    else usage.push({ http: res.status, limit: ((JSON.stringify(d) || '').match(/\((TPM|TPD|RPM|RPD)\)/) || [])[1] });
+    else { usage.push({ http: res.status }); console.log('HTTP', res.status, JSON.stringify(d).replace(/org_\w+/g, 'org_x').slice(0, 500), JSON.stringify(Object.fromEntries([...res.headers].filter(([k]) => /ratelimit|retry/.test(k))))); }
   }
   return res;
 };
