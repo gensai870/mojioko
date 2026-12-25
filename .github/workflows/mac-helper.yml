@@ -66,13 +66,14 @@ jobs:
           mkdir -p "$RUNNER_TEMP/e2e" && cp mac/test/*.mjs "$RUNNER_TEMP/e2e/" && cd "$RUNNER_TEMP/e2e" && npm init -y >/dev/null && npm i --no-audit --no-fund playwright-core@1 >/dev/null
           REPO="$GITHUB_WORKSPACE" node helper.mjs && REPO="$GITHUB_WORKSPACE" node browser.mjs
       - name: Install and uninstall
-        if: always()
+        if: hashFiles('out/mojioko-mac.tar.gz') != '' && !cancelled()
         run: |
           SHA=$(shasum -a 256 out/mojioko-mac.tar.gz | cut -d' ' -f1)
           sed "s/^SHA256=.*/SHA256=\"$SHA\"/" public/mac/install.sh > out/install.sh
           sed "s/^SHA256=.*/SHA256=\"0000\"/" public/mac/install.sh > out/bad.sh
           export MOJIOKO_BASE_URL="file://$PWD/out"
-          bash out/bad.sh && exit 1 || echo "壊れたファイルは入らない: OK"
+          if bash out/bad.sh > "$RUNNER_TEMP/bad.log"; then exit 1; fi
+          grep 正しくありません "$RUNNER_TEMP/bad.log" && echo "壊れたファイルは入らない: OK"
           bash < out/install.sh
           bash < out/install.sh   # 上書き(更新)
           curl -fs -H "Origin: https://mojioko.vercel.app" http://127.0.0.1:47821/health; echo
