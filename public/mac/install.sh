@@ -24,6 +24,8 @@ main() {
 
   local os; os="$(sw_vers -productVersion)"
   [ "${os%%.*}" -ge 26 ] || { echo "macOS 26以降が必要です(このMacは $os)"; exit 1; }
+  # Intelの試験機では日本語の言語モデルが入らなかったため、Appleシリコンだけにしている
+  [ "$(sysctl -n hw.optional.arm64 2>/dev/null || echo 0)" = "1" ] || { echo "Appleシリコン(M1以降)のMacが必要です"; exit 1; }
 
   local tmp; tmp="$(mktemp -d)"
   trap 'rm -rf "${tmp:?}"' EXIT

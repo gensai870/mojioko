@@ -16,22 +16,15 @@ concurrency:
 
 jobs:
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-26, macos-26-intel]
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Build
         run: |
           sw_vers; swift --version
-          mkdir -p out/arm64 out/x86_64
-          for arch in arm64 x86_64; do
-            swiftc -O -parse-as-library -swift-version 6 -target $arch-apple-macos26.0 mac/MojiokoMac.swift -o out/$arch/mojioko-mac
-          done
-          lipo -create out/arm64/mojioko-mac out/x86_64/mojioko-mac -output out/mojioko-mac
+          mkdir -p out
+          swiftc -O -parse-as-library -swift-version 6 -target arm64-apple-macos26.0 mac/MojiokoMac.swift -o out/mojioko-mac
           strip out/mojioko-mac
           codesign --force --sign - --identifier app.mojioko.mac out/mojioko-mac
           codesign -dv out/mojioko-mac
@@ -39,7 +32,7 @@ jobs:
           shasum -a 256 out/mojioko-mac.tar.gz; ls -l out
       - uses: actions/upload-artifact@v4
         with:
-          name: mojioko-mac-${{ matrix.os }}
+          name: mojioko-mac
           path: out/mojioko-mac.tar.gz
       - name: Speech support on this runner
         run: ./out/mojioko-mac --check
@@ -50,12 +43,10 @@ jobs:
           say -v Kyoko -o audio/a.aiff "本日は避難訓練の研修会にお集まりいただき、ありがとうございます。地震が起きたときは、まず身の安全を守ってください。次に、出口を確認します。" || say -o audio/a.aiff "This is a test of the evacuation training. Please protect yourself first."
           afconvert -f WAVE -d LEI16@16000 audio/a.aiff audio/a.wav
           afconvert -f m4af -d aac audio/a.aiff audio/a.m4a
-          if [ "$(uname -m)" = arm64 ]; then   # Intelの環境ではffmpegの導入に時間がかかるため、macOS標準で作れる形式だけ試す
-            command -v ffmpeg >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install -q ffmpeg >/dev/null 2>&1
-            ffmpeg -loglevel error -y -i audio/a.wav audio/a.mp3
-            ffmpeg -loglevel error -y -i audio/a.wav -c:a libopus audio/a.ogg
-            ffmpeg -loglevel error -y -i audio/a.wav -c:a libopus audio/a.webm   # macOSがそのまま読めない形式(ブラウザでの変換の確認用)
-          fi
+          command -v ffmpeg >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install -q ffmpeg >/dev/null 2>&1
+          ffmpeg -loglevel error -y -i audio/a.wav audio/a.mp3
+          ffmpeg -loglevel error -y -i audio/a.wav -c:a libopus audio/a.ogg
+          ffmpeg -loglevel error -y -i audio/a.wav -c:a libopus audio/a.webm   # macOSがそのまま読めない形式(ブラウザでの変換の確認用)
           ls -l audio
       - name: Transcribe each format
         run: |
@@ -94,7 +85,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: screenshot-${{ matrix.os }}
+          name: screenshot
           path: out/*.png
       - name: Update shipped package
         run: |

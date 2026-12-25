@@ -102,7 +102,9 @@ func analyze<S: AsyncSequence & Sendable>(
             }
         }
         defer { reporter.cancel() }
-        try await request.downloadAndInstall()
+        do { try await request.downloadAndInstall() } catch {
+            throw AppError(message: "macOSの言語モデルを用意できませんでした。ネットにつないでから、もう一度試してください(\(error.localizedDescription))")
+        }
         reporter.cancel()
         _ = await reporter.result
     }
