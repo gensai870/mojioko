@@ -16,7 +16,11 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-26-intel]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -35,7 +39,7 @@ jobs:
           shasum -a 256 out/mojioko-mac.tar.gz; ls -l out
       - uses: actions/upload-artifact@v4
         with:
-          name: mojioko-mac
+          name: mojioko-mac-${{ matrix.os }}
           path: out/mojioko-mac.tar.gz
       - name: Speech support on this runner
         run: ./out/mojioko-mac --check
@@ -79,5 +83,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: screenshot
+          name: screenshot-${{ matrix.os }}
           path: out/*.png
