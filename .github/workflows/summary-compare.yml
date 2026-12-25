@@ -9,8 +9,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { tag: r2-qwen, model: qwen/qwen3.8-27b, jobs: '[["meeting","13yRHKyZuD_NniNlSG4HXiJxuPTZ-hVxh",["standard","auto","deep","meeting"]],["lecture","19-wJAwTb_trBc9L2AlCuhiXdnf5dPjGj",["standard","auto"]]]' }
-          - { tag: r2-oss20, model: openai/gpt-oss-20b, jobs: '[["meeting","13yRHKyZuD_NniNlSG4HXiJxuPTZ-hVxh",["standard"]],["failed","1TDbkO5Jvfej1Dh9EIRGo6tgwfp6zTEuA",["standard"]]]' }
+          - { tag: r3, model: openai/gpt-oss-120b, jobs: '[["meeting","13yRHKyZuD_NniNlSG4HXiJxuPTZ-hVxh",["meeting","deep"]],["failed","1TDbkO5Jvfej1Dh9EIRGo6tgwfp6zTEuA",["standard"]],["speakers","1Hsq9FHK2KbOxTcCeweRMKpE0WY5loCqY",["standard"]]]' }
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -18,7 +17,6 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 20, cache: npm }
       - run: npm ci
-      # 本番の自動処理が使う gpt-oss-120b の1日の枠を減らさないよう、別の枠のモデルで試す
       - env:
           JOB_TOKEN_URL: https://mojioko.vercel.app/api/drive/job-token
           JOB_SHARED_SECRET: ${{ secrets.JOB_SHARED_SECRET }}

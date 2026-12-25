@@ -19,6 +19,9 @@
   const GROQ_NOTES_CHARS = 4400; // まとめに渡す要点の合計文字数
   const CHUNK_TOKENS = 1900;
   const FINAL_TOKENS = 3000;
+  const REASONING_FINAL_TOKENS = 5000; // 「じっくり整理」は、考える分も出力の上限に数えられるので多めに取る
+  const GROQ_REQUEST_TOKENS = 7800;
+  const PROMPT_TOKENS = 1200; // 指示文の分(実測の最大は約1,150)
   const GROK_FINAL_TOKENS = 5000;
   const CACHE_VERSION = 1;
   const MAX_CHARS = 400000;
@@ -70,6 +73,12 @@
   function cleanOutput(raw) {
     let t = String(raw || '').trim().replace(/^```(?:markdown|md)?\s*\n([\s\S]*?)\n```$/i, '$1').trim();
     t = t.replace(/^(?:[*#\s【]*(?:出力|要約|会議メモ)[】*\s:：]*\n+)+(?=\S)/, '');
+    // 語られていない担当・期限の「(担当: —、期限: —)」は、読みにくいだけなので消す
+    t = t.replace(/[(（]\s*担当\s*[:：]\s*[-—–ー]+\s*[、,]\s*期限\s*[:：]\s*[-—–ー]+\s*[)）]/g, '')
+      .replace(/担当\s*[:：]\s*[-—–ー]+\s*[、,]\s*(?=期限\s*[:：])/g, '')
+      .replace(/[、,]\s*期限\s*[:：]\s*[-—–ー]+\s*(?=[)）])/g, '')
+      .replace(/[(（]\s*(?:担当|期限)\s*[:：]\s*[-—–ー]+\s*[)）]/g, '')
+      .replace(/[ \t]+$/gm, '').replace(/\n-{3,}\s*$/, '');
     return t.trim();
   }
 
@@ -114,6 +123,38 @@
     return out;
   }
 
+  // 要約に書かれた担当・期限が、元の文字起こしに出てくるかを調べる(AIが、もっともらしい部署名や期限を作ることがあるため)
+  function unverifiedAssignments(summary, sourceText, info) {
+    const norm = (t) => String(t).normalize('NFKC').replace(/[\s「」『』*]/g, '');
+    const source = norm(`${sourceText}\n${info || ''}`);
+    const known = numbersIn(`${sourceText}\n${info || ''}`);
+    const blank = /^(?:[-—ー–]*|なし|不明|未定|記載なし|語られていない|要確認|〇〇)$/;
+    const found = [];
+    const add = (kind, value) => {
+      for (const raw of value.split(/[、,・/]|と(?=話者)/)) {
+        const v = norm(raw).replace(/\((?:要確認|推定)\)/g, '');
+        if (blank.test(v)) continue;
+        const core = v.replace(/(?:さん|くん|君|氏|先生|様|側|の担当者?)$/, '').replace(/(?:以内|まで(?:に)?|ごろ|頃|以降|以後|中|予定|を目途に?)+$/, '');
+        if (kind === '期限' && /^(?:\d+年)?\d+月(?:\d+日)?|^\d+日/.test(core) && [...numbersIn(core)].every((n) => known.has(n))) continue;
+        if (core && source.includes(core)) continue;
+        const label = `${kind}「${raw.trim()}」`;
+        if (!found.includes(label)) found.push(label);
+      }
+    };
+    let cols = null;
+    for (const line of String(summary).split('\n')) {
+      if (/^\s*\|/.test(line)) {
+        const cells = line.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+        if (cells.includes('担当') || cells.includes('期限')) cols = { 担当: cells.indexOf('担当'), 期限: cells.indexOf('期限') };
+        else if (cols && !/^[\s:|-]+$/.test(line)) for (const k of ['担当', '期限']) if (cols[k] >= 0 && cells[cols[k]]) add(k, cells[cols[k]]);
+      } else {
+        cols = null;
+        for (const m of line.matchAll(/(担当|期限)\s*[:：]\s*([^、,。()()|]+)/g)) add(m[1], m[2]);
+      }
+    }
+    return found;
+  }
+
   /**
    * 要約を作る。
    * chat({ type: 'summarize'|'summarize-chunk'|'summarize-condense', content, maxTokens, template, effort }) → { text, finish }
@@ -129,24 +170,26 @@
       if (template === 'deep' && (!cleanOutput(r.text) || r.finish === 'length')) r = await chat({ type: 'summarize', template, content, maxTokens, effort: 'low' });
       const summary = cleanOutput(r.text);
       if (!summary) throw new Error('要約が空で返ってきました。もう一度お試しください');
-      const unknown = unverifiedNumbers(summary, source, info);
+      const unknown = [...unverifiedNumbers(summary, source, info), ...unverifiedAssignments(summary, source, info)];
       return [
         summary,
         r.finish === 'length' ? '(長さの上限に達したため、ここで途切れています)' : '',
-        unknown.length ? `※要確認: 次の数字は、元の文字起こしで見つかりませんでした。\n${unknown.map((n) => `- ${n}`).join('\n')}` : '',
+        unknown.length ? `※要確認: 次の内容は、元の文字起こしで見つかりませんでした。\n${unknown.map((n) => `- ${n}`).join('\n')}` : '',
       ].filter(Boolean).join('\n\n');
     };
 
     // Grokは長文をそのまま1回で読める。Groqも、短ければ分けない
     if (engine === 'grok') return finalize(source, '文字起こし', GROK_FINAL_TOKENS);
-    if (source.length <= GROQ_NOTES_CHARS) return finalize(source, '文字起こし', FINAL_TOKENS);
+    // 出力の上限は、入力の長さに合わせて、1回に送れるトークン数に収まる範囲で決める
+    const finalTokens = (body) => Math.min(template === 'deep' ? REASONING_FINAL_TOKENS : FINAL_TOKENS, GROQ_REQUEST_TOKENS - PROMPT_TOKENS - Math.ceil((body.length + info.length + 30) * 0.8));
+    if (source.length <= GROQ_NOTES_CHARS) return finalize(source, '文字起こし', finalTokens(source));
 
     // 1) 部分ごとに要点を抜き出す(途中まで保存してあれば、続きから)
     const parts = splitText(source, GROQ_CHUNK_CHARS);
     const key = `${CACHE_VERSION}:${GROQ_CHUNK_CHARS}:${source.length}:${parts.length}`;
     const saved = cache ? await cache.load() : null;
     const notes = saved && saved.key === key && Array.isArray(saved.notes) ? saved.notes.slice(0, parts.length) : [];
-    const goal = Math.max(500, Math.min(1100, Math.floor((GROQ_NOTES_CHARS / parts.length) * 0.9)));
+    const goal = Math.max(500, Math.min(1800, Math.floor((GROQ_NOTES_CHARS / parts.length) * 0.9)));
     const extract = async (part, label, chars, depth = 0) => {
       const r = await chat({ type: 'summarize-chunk', content: `(${label})この部分の要点を、${chars}字以内で抜き出してください。\n\n${part}`, maxTokens: CHUNK_TOKENS, effort: 'low' });
       const t = cleanOutput(r.text);
@@ -184,8 +227,9 @@
     }
 
     status(`「${templateLabel(template)}」の型でまとめています`);
-    return finalize(level.join('\n\n').slice(0, GROQ_NOTES_CHARS + 300), '録音の要点(話された順)', FINAL_TOKENS);
+    const body = level.join('\n\n').slice(0, GROQ_NOTES_CHARS + 300);
+    return finalize(body, '録音の要点(話された順)', finalTokens(body));
   }
 
-  return { TEMPLATES, templateLabel, plainText, summarize, _test: { splitText, joinShortLines, cleanOutput, numbersIn, unverifiedNumbers, recordingInfo, GROQ_CHUNK_CHARS, GROQ_NOTES_CHARS, CHUNK_TOKENS, FINAL_TOKENS } };
+  return { TEMPLATES, templateLabel, plainText, summarize, _test: { splitText, joinShortLines, cleanOutput, numbersIn, unverifiedNumbers, unverifiedAssignments, recordingInfo, GROQ_CHUNK_CHARS, GROQ_NOTES_CHARS, CHUNK_TOKENS, FINAL_TOKENS } };
 });

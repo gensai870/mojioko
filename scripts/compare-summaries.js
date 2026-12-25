@@ -35,7 +35,7 @@ globalThis.fetch = async (url, opt) => {
         const s = await core.summarize({
           text, meta: { fileName: meta.name }, template: t, engine: 'groq',
           cache: { load: async () => store, save: async (v) => { store = v; } },
-          chat: (r) => _test.groqChatFull([{ role: 'system', content: sys[r.type] || p.summaryPrompt(r.template) }, { role: 'user', content: r.content }], r.maxTokens, 0.3, r.effort),
+          chat: (r) => _test.groqChatFull([{ role: 'system', content: sys[r.type] || p.summaryPrompt(r.template) }, { role: 'user', content: r.content }], r.maxTokens, 0.3, r.effort, p.GROQ_SUMMARY_MODEL),
         });
         await drive.uploadTextFile(folder, `${process.env.RUN_TAG}_${label}_${t}.txt`, s);
         console.log(label, t, 'ok', s.length, `${Math.round((Date.now() - t0) / 1000)}s`, JSON.stringify(usage.slice(from)));

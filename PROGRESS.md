@@ -83,3 +83,12 @@
    - `JOB_SHARED_SECRET`(自分で作る合言葉。`openssl rand -hex 32` の出力。**Vercelの環境変数 `JOB_SHARED_SECRET` にも同じ値**を登録して再デプロイ)。GoogleのクライアントID/シークレットはGitHubに置かない(Vercelの `api/drive/job-token` が、短時間有効なDriveのアクセストークンを渡す)
 2. Webの「バックグラウンドで処理」ボタン用に、GitHubのFine-grained personal access tokenを作る(対象: このリポジトリのみ、権限: Actions → Read and write)。それをVercelの環境変数 `GITHUB_DISPATCH_TOKEN` に登録して再デプロイする。
 3. Secretsが未設定の間は、定期実行は警告を出してスキップするだけで失敗扱いにはならない。
+
+## 要約の型(テンプレート)(2026-12-26)
+
+- 型は4つ: `standard`(標準。今までの形式)、`auto`(内容に合わせる)、`deep`(じっくり整理)、`meeting`(会議メモ)。名前と説明は `public/summaryCore.js`、指示文は `lib/promptTemplates.js`。
+- 要約の手順は `public/summaryCore.js` に1つだけ置き、画面(`public/summaryUi.js`)と自動処理(`lib/grokJob.js`)の両方から使う。
+- Groq(gpt-oss)は1分8,000トークンまでで、「考える」分も出力の上限に数えられる。部分ごとの上限が小さいと、空や途中で切れた答えが返る。空のときは半分に分けてやり直す。
+- 抜き出した要点は `history.summary_notes` に残す。別の型で作り直すときと、1日の上限で止まった続きに使う。
+- 作り直す前の要約は `summary_versions` に残る。Driveには新しいファイルとして保存し、前のファイルは上書きしない。
+- 自動処理の型は、GitHub Actionsの環境変数 `SUMMARY_TEMPLATE` で決める(未設定なら標準)。

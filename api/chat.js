@@ -1,7 +1,7 @@
 // Groqチャット補完のステートレスプロキシ(要約・note記事・SNS投稿生成)。
 // ローカル版のgroqChat.js相当だが、429時にサーバー側でsleepして待つことはしない
 // (Vercel関数のタイムアウトに引っかかるため)。429はそのままクライアントへ返し、待って再送するのはブラウザ側。
-const { TITLE_PROMPT, summaryPrompt, CHUNK_PROMPT, CONDENSE_PROMPT, groqReasoning, PROPOSE_PROMPT, GENERATE_PROMPT, SOCIAL_PROMPTS } = require('../lib/promptTemplates');
+const { TITLE_PROMPT, summaryPrompt, CHUNK_PROMPT, CONDENSE_PROMPT, groqReasoning, GROQ_SUMMARY_MODEL, shouldSwitchModel, PROPOSE_PROMPT, GENERATE_PROMPT, SOCIAL_PROMPTS } = require('../lib/promptTemplates');
 
 const GROQ_CHAT_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const GROQ_CHAT_MODEL = process.env.GROQ_CHAT_MODEL || 'openai/gpt-oss-120b';
@@ -54,15 +54,20 @@ module.exports = async function handler(req, res) {
 
   const { promptType, content, maxTokens, template, effort } = body;
   const messages = buildMessages(promptType, content, template);
-  const model = grokKey ? GROK_CHAT_MODEL : GROQ_CHAT_MODEL;
+  const isSummary = /^summarize/.test(promptType);
+  const models = grokKey ? [GROK_CHAT_MODEL] : isSummary ? [...new Set([GROQ_SUMMARY_MODEL, GROQ_CHAT_MODEL])] : [GROQ_CHAT_MODEL];
   if (!messages) return res.status(400).json({ error: { message: `不明なpromptType: ${promptType}` } });
 
   try {
-    const groqRes = await fetch(grokKey ? GROK_CHAT_URL : GROQ_CHAT_URL, {
+    const send = (model) => fetch(grokKey ? GROK_CHAT_URL : GROQ_CHAT_URL, {
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model, messages, ...(grokKey ? {} : groqReasoning(model, effort)), temperature: /^summarize/.test(promptType) ? 0.3 : 0.7, max_tokens: maxTokens || (promptType === 'summarize' ? 3500 : promptType === 'summarize-chunk' ? 1200 : 2000) }),
+      body: JSON.stringify({ model, messages, ...(grokKey ? {} : groqReasoning(model, effort)), temperature: isSummary ? 0.3 : 0.7, max_tokens: maxTokens || (promptType === 'summarize' ? 3500 : promptType === 'summarize-chunk' ? 1200 : 2000) }),
     });
+
+    let groqRes = await send(models[0]);
+    // 要約用のモデルが使えないとき(1日の上限、提供終了など)は、今までのモデルで作る
+    if (models[1] && !groqRes.ok && shouldSwitchModel(groqRes.status, await groqRes.clone().text())) groqRes = await send(models[1]);
 
     for (const key of ['x-ratelimit-limit-tokens', 'x-ratelimit-remaining-tokens', 'x-ratelimit-reset-tokens']) {
       const v = groqRes.headers.get(key);
