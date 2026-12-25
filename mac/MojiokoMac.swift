@@ -183,6 +183,9 @@ final class Connection: @unchecked Sendable {
 
     /// 相手が接続を閉じたか(送信途中のタブが閉じられたときに、処理を止めるため)
     func peerClosed() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !closed else { return true }
         var b: UInt8 = 0
         let n = recv(fd, &b, 1, MSG_PEEK | MSG_DONTWAIT)
         return n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)

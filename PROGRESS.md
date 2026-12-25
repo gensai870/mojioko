@@ -83,3 +83,13 @@
    - `JOB_SHARED_SECRET`(自分で作る合言葉。`openssl rand -hex 32` の出力。**Vercelの環境変数 `JOB_SHARED_SECRET` にも同じ値**を登録して再デプロイ)。GoogleのクライアントID/シークレットはGitHubに置かない(Vercelの `api/drive/job-token` が、短時間有効なDriveのアクセストークンを渡す)
 2. Webの「バックグラウンドで処理」ボタン用に、GitHubのFine-grained personal access tokenを作る(対象: このリポジトリのみ、権限: Actions → Read and write)。それをVercelの環境変数 `GITHUB_DISPATCH_TOKEN` に登録して再デプロイする。
 3. Secretsが未設定の間は、定期実行は警告を出してスキップするだけで失敗扱いにはならない。
+
+## Mac内だけの文字起こし(2026-12)
+
+- ①のエンジンで「Mac内だけで処理」を選ぶと、macOS標準の音声認識(SpeechAnalyzer / SpeechTranscriber、macOS 26以降)で文字起こしする。音声はどのサーバーにも送らない。失敗してもGroq/Grokには切り替えない。
+- 仕組み: ブラウザからは音声認識を直接呼べないため、Macに補助アプリ(`mac/MojiokoMac.swift`)を常駐させ、画面(`public/macLocal.js`)から `http://127.0.0.1:47821` に音声を渡す。補助アプリは127.0.0.1だけで待ち受け、Originが `https://mojioko.vercel.app` のリクエストだけを受ける。
+- Safariはhttpsの画面から127.0.0.1への通信を止めるため使えない(WebKit bug 171934)。Chrome / Edgeを使う。
+- 文章の扱い: 既定では文章もサーバーに送らない(タイトル・要約・履歴・Drive保存なし)。チェックを入れると、文章だけをクラウドに送ってそれらを使う。
+- Driveの録音: `/api/drive/download` は音声がVercelを通るため、このモードでは使わない。Googleから直接Macにダウンロードして②で選ぶ。
+- 制限: 話者の区別なし。固有名詞リスト(keyterms)はSpeechTranscriberが未対応。GitHub Actionsの自動処理では使えない。
+- 配布: `public/mac/install.sh`(配布ファイルのSHA-256を固定)と `public/mac/mojioko-mac.tar.gz`。補助アプリを変えたら `.github/workflows/mac-helper.yml` の成果物に差し替え、install.sh の `SHA256` も更新する。
