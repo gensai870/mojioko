@@ -48,7 +48,10 @@ test('パスワードが未設定・空・短いときは、誰も入れない',
   const s = await login();
   for (const v of ['', '   ', '\n', 'short', 'elevenchars']) await withEnv({ LOGIN_PASSWORD: v }, async () => {
     for (const p of [v || 'x', PASS]) assert.equal((await tryPass(p)).status, 503);
-    assert.equal((await (await call('/api/auth/me')).json()).ready, false);
+    const m = await (await call('/api/auth/me')).json();
+    assert.equal(m.ready, false);
+    assert.match(m.reason, v.trim() ? /12文字より短い/ : /見つかりません/);
+    assert.ok(!v.trim() || !JSON.stringify(m).includes(v.trim()));
     fake.sql.length = 0;
     await allRefused(jar({ [SESSION]: s }));
   });

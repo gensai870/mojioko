@@ -22,12 +22,12 @@ module.exports = async function handler(req, res) {
   try {
     if (action === 'me' && req.method === 'GET') {
       const session = auth.currentSession(req);
-      if (!session) return res.status(401).json({ loggedIn: false, ready: auth.isReady() });
+      if (!session) return res.status(401).json({ loggedIn: false, ready: auth.isReady(), reason: auth.notReadyReason() });
       auth.renewIfOld(res, session);
       return res.json({ loggedIn: true });
     }
     if (action === 'login' && req.method === 'POST') {
-      if (!auth.isReady()) return fail(503, 'パスワードがまだ設定されていないため、誰もログインできません');
+      if (!auth.isReady()) return fail(503, auth.notReadyReason());
       const password = await readPassword(req);
       if (!password) return fail(400, 'パスワードを入力してください');
       const r = await auth.tryLogin(req, password);

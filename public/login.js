@@ -16,7 +16,7 @@
     document.querySelector('.app-header').append(out);
   }
 
-  function showLogin(ready = true) {
+  function showLogin(ready = true, reason = '') {
     if (box) return;
     const message = el('p', { className: 'help-text login-message' });
     message.setAttribute('role', 'alert');
@@ -28,7 +28,7 @@
       el('label', { htmlFor: 'loginPassword', textContent: wasLoggedIn ? 'ログインの期限が切れました。もう一度パスワードを入れてください(作業中の内容は残っています)' : 'パスワード' }),
       user, input, message, button);
     if (!ready) {
-      message.textContent = 'パスワードがまだ設定されていないため、誰もログインできません。';
+      message.textContent = reason || 'パスワードがまだ設定されていないため、誰もログインできません';
       input.disabled = button.disabled = true;
     }
     form.addEventListener('submit', async (e) => {
@@ -69,6 +69,6 @@
   nativeFetch('/api/auth/me', { cache: 'no-store' }).then(async (res) => {
     if (res.ok) { wasLoggedIn = true; showLogout(); return; }
     const data = await res.json().catch(() => ({}));
-    showLogin(data.ready !== false);
+    showLogin(data.ready !== false, data.reason);
   }).catch(() => showLogin());
 })();
