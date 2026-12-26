@@ -5,6 +5,7 @@
   const el = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
   let box = null;
   let wasLoggedIn = false;
+  const REMEMBER_KEY = 'mojioko:rememberLogin'; // チェックの有無だけを覚える(パスワードは残さない)
 
   function showLogout() {
     if (document.getElementById('logoutBtn')) return;
@@ -22,22 +23,37 @@
     message.setAttribute('role', 'alert');
     const input = el('input', { type: 'password', id: 'loginPassword', name: 'password', autocomplete: 'current-password', required: true });
     const user = el('input', { type: 'text', name: 'username', autocomplete: 'username', value: 'mojioko', hidden: true }); // パスワード管理アプリ用
+    const reveal = el('button', { type: 'button', id: 'loginReveal', className: 'btn btn-sm', textContent: '表示' });
+    const setReveal = (show) => {
+      input.type = show ? 'text' : 'password';
+      reveal.textContent = show ? '隠す' : '表示';
+      reveal.setAttribute('aria-label', show ? 'パスワードを隠す' : 'パスワードを表示');
+    };
+    setReveal(false);
+    Object.assign(input, { autocapitalize: 'none', spellcheck: false }); // 表示中に、スマホが大文字や変換候補に直さないように
+    input.setAttribute('autocorrect', 'off');
+    reveal.addEventListener('click', () => { setReveal(input.type === 'password'); input.focus(); });
+    const remember = el('input', { type: 'checkbox', id: 'loginRemember', checked: localStorage.getItem(REMEMBER_KEY) === '1' });
     const button = el('button', { type: 'submit', className: 'btn btn-primary login-btn', textContent: 'ログイン' });
     const form = el('form', { className: 'card login-box' },
       el('h2', { textContent: 'ログイン' }),
       el('label', { htmlFor: 'loginPassword', textContent: wasLoggedIn ? 'ログインの期限が切れました。もう一度パスワードを入れてください(作業中の内容は残っています)' : 'パスワード' }),
-      user, input, message, button);
+      user, el('div', { className: 'key-row' }, input, reveal),
+      el('label', { className: 'checkbox-row', htmlFor: 'loginRemember' }, remember, '記憶する(次回から入力なしで入れます)'),
+      message, button);
     if (!ready) {
       message.textContent = reason || 'パスワードがまだ設定されていないため、誰もログインできません';
-      input.disabled = button.disabled = true;
+      input.disabled = reveal.disabled = remember.disabled = button.disabled = true;
     }
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       button.disabled = true;
       message.textContent = '';
+      setReveal(false); // 表示したまま送ると、ブラウザのパスワード保存が働かない
       try {
-        const res = await nativeFetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: input.value }) });
+        const res = await nativeFetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: input.value, remember: remember.checked }) });
         if (res.ok) {
+          localStorage.setItem(REMEMBER_KEY, remember.checked ? '1' : '0');
           if (!wasLoggedIn) return location.reload();
           box.remove();
           box = null;

@@ -17,8 +17,8 @@ const SESSION = '__Host-mojioko_session';
 const call = (p, o = {}) => fetch(base + p, { redirect: 'manual', ...o });
 const cookies = (res) => Object.fromEntries(res.headers.getSetCookie().map((c) => { const [k, ...v] = c.split(';')[0].split('='); return [k, v.join('=')]; }));
 const jar = (o) => ({ cookie: Object.entries(o).filter(([, v]) => v).map(([k, v]) => `${k}=${v}`).join('; ') });
-const tryPass = (password, ip = '203.0.113.1', headers = {}) => call('/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json', 'x-vercel-forwarded-for': ip, ...headers }, body: JSON.stringify({ password }) });
-const login = async () => { const r = await tryPass(PASS); assert.equal(r.status, 200); return cookies(r)[SESSION]; };
+const tryPass = (password, ip = '203.0.113.1', headers = {}, remember = true) => call('/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json', 'x-vercel-forwarded-for': ip, ...headers }, body: JSON.stringify({ password, remember }) });
+const login = async (remember = true) => { const r = await tryPass(PASS, undefined, {}, remember); assert.equal(r.status, 200); return cookies(r)[SESSION]; };
 const me = (v) => call('/api/auth/me', { headers: jar({ [SESSION]: v }) }).then((r) => r.status);
 async function withEnv(vars, fn) {
   const old = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
@@ -73,6 +73,19 @@ test('正しいパスワードで入れて、今までの機能が動く', async
   assert.equal((await post('/api/chat', {})).status, 400); // キーが無いという、いつもの答え
   assert.equal(cookies(await call('/api/auth/logout', { method: 'POST', headers: h }))[SESSION], '');
   await withEnv({ LOGIN_PASSWORD: `${PASS}\n` }, async () => assert.equal((await tryPass(PASS)).status, 200)); // 設定欄で混ざる改行
+});
+
+test('記憶しないときは、短く終わり、延長もしない', async () => {
+  const r = await tryPass(PASS, undefined, {}, false);
+  assert.match(r.headers.getSetCookie()[0], /; Path=\/; HttpOnly; Secure; SameSite=Lax$/); // Max-Ageなし=ブラウザを閉じるまで
+  const s = cookies(r)[SESSION];
+  assert.equal(await me(s), 200);
+  assert.ok(!Buffer.from(s.split('.')[0], 'base64url').toString().includes(PASS));
+  const now = Date.now;
+  Date.now = () => now() + 11 * 3600e3;
+  try { const m = await call('/api/auth/me', { headers: jar({ [SESSION]: s }) }); assert.equal(m.status, 200); assert.equal(m.headers.getSetCookie().length, 0); } finally { Date.now = now; }
+  Date.now = () => now() + 13 * 3600e3; try { assert.equal(await me(s), 401); } finally { Date.now = now; }
+  for (const v of [undefined, 'true', 1]) assert.ok(!(await tryPass(PASS, undefined, {}, v ?? null)).headers.getSetCookie()[0].includes('Max-Age'));
 });
 
 test('違うパスワード・形の違う送信は断る', async () => {

@@ -2,7 +2,7 @@
 const auth = require('../../lib/auth');
 
 const MAX_BODY = 4096;
-async function readPassword(req) {
+async function readLogin(req) {
   if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) return null;
   let body = '';
   for await (const chunk of req) {
@@ -10,8 +10,8 @@ async function readPassword(req) {
     if (body.length > MAX_BODY) return null;
   }
   try {
-    const p = JSON.parse(body).password;
-    return typeof p === 'string' && p ? p : null;
+    const { password, remember } = JSON.parse(body);
+    return typeof password === 'string' && password ? { password, remember: remember === true } : null;
   } catch (_) { return null; }
 }
 
@@ -28,10 +28,10 @@ module.exports = async function handler(req, res) {
     }
     if (action === 'login' && req.method === 'POST') {
       if (!auth.isReady()) return fail(503, auth.notReadyReason());
-      const password = await readPassword(req);
-      if (!password) return fail(400, 'パスワードを入力してください');
-      const r = await auth.tryLogin(req, password);
-      if (r.ok) { auth.setSession(res); return res.json({ ok: true }); }
+      const input = await readLogin(req);
+      if (!input) return fail(400, 'パスワードを入力してください');
+      const r = await auth.tryLogin(req, input.password);
+      if (r.ok) { auth.setSession(res, input.remember); return res.json({ ok: true }); }
       if (r.wait) { res.setHeader('Retry-After', String(r.wait)); return fail(429, `間違いが続いたため、いまは試せません。約${Math.ceil(r.wait / 60)}分後にもう一度お試しください`); }
       return fail(401, 'パスワードが違います');
     }

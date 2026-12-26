@@ -403,6 +403,7 @@ textarea { resize: vertical; min-height: 200px; font-family: monospace; }
 }
 .login-box { width: 100%; max-width: 420px; margin: 0 auto; }
 .login-box label { display: block; margin-bottom: 8px; font-size: 13px; color: var(--text-dim); }
+.login-box label.checkbox-row { display: flex; margin: 12px 0 0; color: var(--text); }
 .login-message { min-height: 1.4em; margin: 8px 0; color: var(--danger); }
 .login-btn { display: block; width: 100%; }
 
