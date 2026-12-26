@@ -1,0 +1,36 @@
+name: Check audio folder (temporary)
+on:
+  push:
+    branches: [audio-folder-check]
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Compare
+        env:
+          JOB: ${{ secrets.JOB_SHARED_SECRET }}
+          A: ${{ secrets.AUTO_SOURCE_FOLDER_ID }}
+          WANT: 58c37d5321df56ae6acfa75680ae4cea9738fbf0649264ab1736a1008cb1e6cf
+        run: |
+          cat > /tmp/c.mjs <<'J'
+          import crypto from 'node:crypto';
+          const ok = (v) => crypto.createHash('sha256').update((v || '').trim()).digest('hex') === process.env.WANT;
+          console.log('job folder matches:', ok(process.env.A));
+          let d;
+          for (let i = 0; i < 40; i++) {
+            const r = await fetch('https://mojioko.vercel.app/api/drive/job-token', { method: 'POST', headers: { Authorization: `Bearer ${process.env.JOB.trim()}` } });
+            if (r.ok) { d = await r.json(); if ('audioFolderId' in d) break; } else console.log('HTTP', r.status);
+            await new Promise((s) => setTimeout(s, 10000));
+          }
+          console.log('field deployed:', !!d && 'audioFolderId' in d, '/ set:', !!(d && d.audioFolderId));
+          console.log('screen folder matches:', ok(d && d.audioFolderId));
+          const id = d && d.audioFolderId;
+          if (id && ok(id)) {
+            const q = new URLSearchParams({ q: `'${id}' in parents and trashed = false`, fields: 'files(id)', pageSize: '1000', supportsAllDrives: 'true', includeItemsFromAllDrives: 'true', corpora: 'allDrives' });
+            const r = await fetch('https://www.googleapis.com/drive/v3/files?' + q, { headers: { Authorization: `Bearer ${d.accessToken}` } });
+            console.log('drive list HTTP', r.status, 'count', ((await r.json()).files || []).length);
+          }
+          J
+          node /tmp/c.mjs
