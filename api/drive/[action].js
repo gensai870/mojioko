@@ -13,6 +13,12 @@ async function readJsonBody(req) {
   return JSON.parse(Buffer.concat(chunks).toString());
 }
 
+// 音声を読むフォルダ。しばらくの間、画面も自動処理もここ1つに固定している(ブラウザから送られたフォルダIDは使わない)。
+// 値はVercelの環境変数だけに置く。リポジトリは公開なので、IDをコードや記録に書かない。
+function audioFolderId() {
+  return (process.env.GOOGLE_DRIVE_FOLDER_ID || '').trim();
+}
+
 async function handleStatus(req, res) {
   res.json({
     configured: drive.isConfigured(),
@@ -280,7 +286,7 @@ async function handleJobToken(req, res) {
     expiry = r.credentials.expiry_date;
   }
   res.setHeader('Cache-Control', 'no-store');
-  res.json({ accessToken: token, expiryDate: expiry || Date.now() + 30 * 60 * 1000 });
+  res.json({ accessToken: token, expiryDate: expiry || Date.now() + 30 * 60 * 1000, audioFolderId: audioFolderId() });
 }
 
 const HANDLERS = {
